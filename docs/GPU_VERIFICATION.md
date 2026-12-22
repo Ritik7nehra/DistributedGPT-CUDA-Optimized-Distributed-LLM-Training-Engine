@@ -37,7 +37,9 @@ commit. A failing step is recorded, not hidden: a kernel that fails to compile s
 Download `gpu_evidence_*.tgz` from the output panel.
 
 **Google Colab.** Runtime -> T4 GPU (single GPU: kernels, training, MFU; the 2-GPU rows are
-skipped and say so). Same three lines.
+skipped and say so). Open `notebooks/colab_gpu_verify.ipynb` in Colab (File -> Upload notebook,
+or open it from GitHub), set the runtime to T4 GPU and Run all; it compiles the kernels first, runs
+`scripts/gpu_verify.sh`, and downloads the evidence bundle.
 
 **AWS / Lambda / any cloud.** `g4dn.xlarge` (1x T4) or `g5.12xlarge` (4x A10G) with a Deep
 Learning AMI (CUDA toolkit preinstalled); run the clone + script above. Stop the instance when
