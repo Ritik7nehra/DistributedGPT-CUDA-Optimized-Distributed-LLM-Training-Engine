@@ -54,7 +54,7 @@ Apple M6 - arm64, 12 logical CPUs, 24.0 GB RAM, Python 3.12.16, PyTorch 2.16.0, 
 
 **Causal attention fwd+bwd (B=4, C=384, H=6)**
 
-| T | manual ms | SDPA ms | speedup | max |diff| |
+| T | manual ms | SDPA ms | speedup | max \|diff\| |
 |---|---|---|---|---|
 | 128 | 2.196 | 2.258 | 0.97 | 2.1e-07 |
 | 256 | 5.24 | 4.945 | 1.06 | 2.4e-07 |
@@ -138,7 +138,7 @@ Apple M6 (MPS GPU) - arm64, 12 logical CPUs, 24.0 GB RAM, Python 3.12.16, PyTorc
 
 **Causal attention fwd+bwd (B=8, C=384, H=6)**
 
-| T | manual ms | SDPA ms | speedup | max |diff| |
+| T | manual ms | SDPA ms | speedup | max \|diff\| |
 |---|---|---|---|---|
 | 128 | 1.432 | 1.447 | 0.99 | 2.7e-07 |
 | 256 | 3.945 | 3.558 | 1.11 | 3.0e-07 |
@@ -202,7 +202,7 @@ Tesla T4, 1 GPU(s), CUDA 13.0, NCCL 2.30.7 - x86_64, 2 logical CPUs, 12.7 GB RAM
 
 **Causal attention fwd+bwd (B=8, C=384, H=6)**
 
-| T | manual ms | SDPA ms | speedup | max |diff| |
+| T | manual ms | SDPA ms | speedup | max \|diff\| |
 |---|---|---|---|---|
 | 128 | 2.642 | 1.809 | 1.46 | 2.4e-07 |
 | 256 | 4.076 | 3.26 | 1.25 | 1.8e-07 |
@@ -262,7 +262,7 @@ _On CPUs without a fast bf16 matmul path, autocast is far slower than fp32 - whi
 
 **Custom CUDA kernels vs PyTorch**
 
-| shape | implementation | ms | GB/s | max |err| |
+| shape | implementation | ms | GB/s | max \|err\| |
 |---|---|---|---|---|
 | 4096x1024 | torch eager (reference) | 0.5259 | 64.0 | 0.0e+00 |
 | 4096x1024 | CUDA naive (1 thread/row) | 0.9387 | 36.0 | 4.3e-06 |
