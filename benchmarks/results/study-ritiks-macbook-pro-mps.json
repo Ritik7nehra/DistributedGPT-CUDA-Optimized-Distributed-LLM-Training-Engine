@@ -1,0 +1,75 @@
+{
+  "label": "ritiks-macbook-pro-mps",
+  "timestamp": "2026-12-21T23:34:02-0500",
+  "environment": {
+    "platform": "macOS-27.3-arm64-arm-64bit",
+    "machine": "arm64",
+    "python": "3.12.16",
+    "torch": "2.16.0",
+    "cpu_model": "Apple M6",
+    "cpu_count": 12,
+    "ram_gb": 24.0,
+    "device": "mps",
+    "git_commit": "d08db83",
+    "git_dirty": true
+  },
+  "study": {
+    "steps": 1500,
+    "seeds": [
+      1,
+      2,
+      3
+    ],
+    "config": "configs/tiny.yaml",
+    "device": "mps",
+    "corpus_sha256": "2939b0c59ab16e72a7e85f0c5b3604815083b6dca05e5bc7548025f19d06d8d6",
+    "corpus_chars": 2000000,
+    "baselines": {
+      "unigram_nats": 3.1923334201021207,
+      "bigram_nats": 2.4668774142612797,
+      "uniform_nats": 4.564348191467836
+    },
+    "variants": {
+      "baseline (LayerNorm, SDPA attention)": {
+        "val_loss": [
+          2.1224777698516846,
+          2.1087839603424072,
+          2.1031394004821777
+        ],
+        "mean": 2.1114670435587564,
+        "std": 0.008119619618646408,
+        "bits_per_char_mean": 3.046203032742699
+      },
+      "manual attention (should match baseline)": {
+        "val_loss": [
+          2.122530460357666,
+          2.10876727104187,
+          2.103177070617676
+        ],
+        "mean": 2.111491600672404,
+        "std": 0.008132441312785206,
+        "bits_per_char_mean": 3.0462384611687767
+      },
+      "RMSNorm": {
+        "val_loss": [
+          2.1236307621002197,
+          2.112875461578369,
+          2.1069278717041016
+        ],
+        "mean": 2.11447803179423,
+        "std": 0.006912443387050037,
+        "bits_per_char_mean": 3.050546970538192
+      },
+      "tied embeddings": {
+        "val_loss": [
+          2.1531598567962646,
+          2.1497325897216797,
+          2.1465766429901123
+        ],
+        "mean": 2.149823029836019,
+        "std": 0.002688346525913896,
+        "bits_per_char_mean": 3.1015390239333107
+      }
+    }
+  }
+}

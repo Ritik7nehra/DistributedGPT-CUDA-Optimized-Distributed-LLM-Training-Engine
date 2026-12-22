@@ -1,0 +1,271 @@
+{
+  "label": "ritiks-macbook-pro-mps",
+  "timestamp": "2026-12-21T23:31:43-0500",
+  "quick": false,
+  "environment": {
+    "platform": "macOS-27.3-arm64-arm-64bit",
+    "machine": "arm64",
+    "python": "3.12.16",
+    "torch": "2.16.0",
+    "cpu_model": "Apple M6",
+    "cpu_count": 12,
+    "ram_gb": 24.0,
+    "device": "mps",
+    "git_commit": "d08db83",
+    "git_dirty": true
+  },
+  "suites": {
+    "attention": {
+      "status": "ok",
+      "title": "Causal attention fwd+bwd (B=8, C=384, H=6)",
+      "columns": [
+        "T",
+        "manual ms",
+        "SDPA ms",
+        "speedup",
+        "max |diff|"
+      ],
+      "rows": [
+        [
+          128,
+          1.432,
+          1.447,
+          0.99,
+          "2.7e-07"
+        ],
+        [
+          256,
+          3.945,
+          3.558,
+          1.11,
+          "3.0e-07"
+        ],
+        [
+          512,
+          12.076,
+          10.103,
+          1.2,
+          "2.4e-07"
+        ]
+      ],
+      "note": "manual = explicit softmax(QK^T)V with a mask; SDPA = F.scaled_dot_product_attention.",
+      "seconds": 1.9
+    },
+    "norm": {
+      "status": "ok",
+      "title": "Normalisation (8192x1024, fp32)",
+      "columns": [
+        "op",
+        "fwd ms",
+        "fwd GB/s",
+        "fwd+bwd ms"
+      ],
+      "rows": [
+        [
+          "LayerNorm",
+          0.468,
+          143.3,
+          2.668
+        ],
+        [
+          "RMSNorm (reference math)",
+          1.463,
+          45.9,
+          6.477
+        ],
+        [
+          "RMSNorm (ops.rmsnorm: CUDA kernel if available)",
+          1.463,
+          45.9,
+          6.525
+        ]
+      ],
+      "note": "GB/s = (read+write bytes)/time; compare with the device's peak memory bandwidth.",
+      "seconds": 2.0
+    },
+    "decode": {
+      "status": "ok",
+      "title": "Autoregressive decoding (greedy)",
+      "columns": [
+        "model",
+        "batch",
+        "new tokens",
+        "no-cache tok/s",
+        "KV-cache tok/s",
+        "speedup",
+        "identical output"
+      ],
+      "rows": [
+        [
+          "tiny",
+          1,
+          64,
+          2063.0,
+          5068.0,
+          2.46,
+          "yes"
+        ],
+        [
+          "tiny",
+          1,
+          192,
+          2098.0,
+          3157.0,
+          1.5,
+          "yes"
+        ],
+        [
+          "tiny",
+          8,
+          192,
+          13372.0,
+          13682.0,
+          1.02,
+          "yes"
+        ],
+        [
+          "small",
+          1,
+          64,
+          1422.0,
+          2618.0,
+          1.84,
+          "yes"
+        ],
+        [
+          "small",
+          1,
+          192,
+          1025.0,
+          2481.0,
+          2.42,
+          "yes"
+        ],
+        [
+          "small",
+          8,
+          192,
+          1539.0,
+          10431.0,
+          6.78,
+          "yes"
+        ]
+      ],
+      "note": "Window is at most block_size; beyond it both paths re-encode the window.",
+      "seconds": 9.6
+    },
+    "train": {
+      "status": "ok",
+      "title": "Training step throughput (batch 32, random tokens)",
+      "columns": [
+        "model",
+        "variant",
+        "step ms",
+        "tokens/s",
+        "MFU"
+      ],
+      "rows": [
+        [
+          "tiny",
+          "manual attn + LayerNorm",
+          13.3,
+          307821.0,
+          "n/a"
+        ],
+        [
+          "tiny",
+          "SDPA + LayerNorm",
+          12.5,
+          328713.0,
+          "n/a"
+        ],
+        [
+          "tiny",
+          "SDPA + RMSNorm",
+          13.8,
+          296298.0,
+          "n/a"
+        ],
+        [
+          "tiny",
+          "SDPA + LayerNorm + bf16",
+          9.0,
+          453802.0,
+          "n/a"
+        ],
+        [
+          "tiny",
+          "SDPA + RMSNorm + bf16",
+          10.4,
+          393909.0,
+          "n/a"
+        ],
+        [
+          "small",
+          "manual attn + LayerNorm",
+          204.0,
+          40159.0,
+          "n/a"
+        ],
+        [
+          "small",
+          "SDPA + LayerNorm",
+          195.8,
+          41849.0,
+          "n/a"
+        ],
+        [
+          "small",
+          "SDPA + RMSNorm",
+          216.9,
+          37770.0,
+          "n/a"
+        ],
+        [
+          "small",
+          "SDPA + LayerNorm + bf16",
+          110.0,
+          74497.0,
+          "n/a"
+        ],
+        [
+          "small",
+          "SDPA + RMSNorm + bf16",
+          130.8,
+          62638.0,
+          "n/a"
+        ]
+      ],
+      "note": "MFU only where the device's published peak is known (A100/H100/T4/L4).",
+      "seconds": 18.4
+    },
+    "precision": {
+      "status": "ok",
+      "title": "Matmul 4096x4096",
+      "columns": [
+        "precision",
+        "ms",
+        "TFLOPS"
+      ],
+      "rows": [
+        [
+          "fp32",
+          28.32,
+          4.853
+        ],
+        [
+          "bf16 autocast",
+          8.71,
+          15.774
+        ],
+        [
+          "fp16 autocast",
+          8.71,
+          15.778
+        ]
+      ],
+      "note": "On CPUs without a fast bf16 matmul path, autocast is far slower than fp32 - which is why train.py enables AMP on CUDA only.",
+      "seconds": 2.5
+    }
+  }
+}

@@ -14,4 +14,8 @@ RUN pip3 install --no-cache-dir -r requirements.txt
 
 COPY . .
 
+# Fail the image build if the code does not import or the CPU tests fail
+# (the multi-process tests are skipped here; scripts/gpu_verify.sh runs everything on a GPU host).
+RUN python3 -m pytest -q -m "not slow"
+
 CMD ["python3", "src/train.py", "--help"]

@@ -13,3 +13,8 @@ slurm_logs/
 *.egg-info/
 build/
 dist/
+
+# generated evidence bundles and local runs
+runs/
+gpu_evidence_*.tgz
+.ruff_cache/

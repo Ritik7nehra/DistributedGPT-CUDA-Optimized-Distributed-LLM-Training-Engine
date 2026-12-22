@@ -1,0 +1,34 @@
+{
+  "decode": {
+    "hardware": "Apple M6 (cpu)",
+    "model": "small",
+    "batch": 1,
+    "new_tokens": 192,
+    "no_cache_tps": 300.0,
+    "cache_tps": 1460.0,
+    "speedup": 4.86
+  },
+  "equivalence": {
+    "hardware": "Apple M6 (MPS GPU)",
+    "backend": "gloo",
+    "configs": 5,
+    "passed": 5,
+    "max_diff": 7.450580596923828e-09,
+    "max_world": 4
+  },
+  "precision": {
+    "headline": "1.8\u00d7",
+    "title": "bf16 training speedup on the Apple GPU (MPS)",
+    "text": "small model, tokens/sec on Apple M6 (MPS GPU). The same autocast on the CPU is 435x slower, so AMP is enabled only on CUDA/MPS.",
+    "bars": [
+      [
+        "fp32",
+        41849.0
+      ],
+      [
+        "bf16",
+        74497.0
+      ]
+    ]
+  }
+}

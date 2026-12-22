@@ -1,0 +1,88 @@
+{
+  "label": "ritiks-macbook-pro-mps",
+  "timestamp": "2026-12-21T23:34:52-0500",
+  "environment": {
+    "platform": "macOS-27.3-arm64-arm-64bit",
+    "machine": "arm64",
+    "python": "3.12.16",
+    "torch": "2.16.0",
+    "cpu_model": "Apple M6",
+    "cpu_count": 12,
+    "ram_gb": 24.0,
+    "device": "mps",
+    "git_commit": "d08db83",
+    "git_dirty": true
+  },
+  "pytest": {
+    "passed": 128,
+    "failed": 0,
+    "skipped": 9,
+    "errors": 0,
+    "summary": "128 passed, 9 skipped, 1 warning in 32.50s",
+    "seconds": 33.1,
+    "ok": true
+  },
+  "equivalence": [
+    {
+      "strategy": "ddp",
+      "world": 2,
+      "accum": 1,
+      "backend": "gloo",
+      "steps": 4,
+      "global_batch": 8,
+      "params_compared": 29,
+      "max_abs_param_diff": 3.725290298461914e-09,
+      "tolerance": 1e-05,
+      "passed": true
+    },
+    {
+      "strategy": "ddp",
+      "world": 2,
+      "accum": 2,
+      "backend": "gloo",
+      "steps": 4,
+      "global_batch": 8,
+      "params_compared": 29,
+      "max_abs_param_diff": 3.725290298461914e-09,
+      "tolerance": 1e-05,
+      "passed": true
+    },
+    {
+      "strategy": "fsdp",
+      "world": 2,
+      "accum": 1,
+      "backend": "gloo",
+      "steps": 4,
+      "global_batch": 8,
+      "params_compared": 29,
+      "max_abs_param_diff": 3.725290298461914e-09,
+      "tolerance": 1e-05,
+      "passed": true
+    },
+    {
+      "strategy": "fsdp",
+      "world": 2,
+      "accum": 2,
+      "backend": "gloo",
+      "steps": 4,
+      "global_batch": 8,
+      "params_compared": 29,
+      "max_abs_param_diff": 7.450580596923828e-09,
+      "tolerance": 1e-05,
+      "passed": true
+    },
+    {
+      "strategy": "ddp",
+      "world": 4,
+      "accum": 1,
+      "backend": "gloo",
+      "steps": 4,
+      "global_batch": 8,
+      "params_compared": 29,
+      "max_abs_param_diff": 7.450580596923828e-09,
+      "tolerance": 1e-05,
+      "passed": true
+    }
+  ],
+  "all_passed": true
+}

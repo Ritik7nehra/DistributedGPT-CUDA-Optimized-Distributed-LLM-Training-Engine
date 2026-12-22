@@ -1,0 +1,310 @@
+{
+  "label": "ritiks-macbook-pro-cpu",
+  "timestamp": "2026-12-21T23:30:26-0500",
+  "quick": false,
+  "environment": {
+    "platform": "macOS-27.3-arm64-arm-64bit",
+    "machine": "arm64",
+    "python": "3.12.16",
+    "torch": "2.16.0",
+    "cpu_model": "Apple M6",
+    "cpu_count": 12,
+    "ram_gb": 24.0,
+    "device": "cpu",
+    "git_commit": "d08db83",
+    "git_dirty": true
+  },
+  "suites": {
+    "attention": {
+      "status": "ok",
+      "title": "Causal attention fwd+bwd (B=4, C=384, H=6)",
+      "columns": [
+        "T",
+        "manual ms",
+        "SDPA ms",
+        "speedup",
+        "max |diff|"
+      ],
+      "rows": [
+        [
+          128,
+          2.196,
+          2.258,
+          0.97,
+          "2.1e-07"
+        ],
+        [
+          256,
+          5.24,
+          4.945,
+          1.06,
+          "2.4e-07"
+        ],
+        [
+          512,
+          16.995,
+          15.515,
+          1.1,
+          "2.1e-07"
+        ]
+      ],
+      "note": "manual = explicit softmax(QK^T)V with a mask; SDPA = F.scaled_dot_product_attention.",
+      "seconds": 2.5
+    },
+    "norm": {
+      "status": "ok",
+      "title": "Normalisation (2048x1024, fp32)",
+      "columns": [
+        "op",
+        "fwd ms",
+        "fwd GB/s",
+        "fwd+bwd ms"
+      ],
+      "rows": [
+        [
+          "LayerNorm",
+          0.214,
+          78.3,
+          0.918
+        ],
+        [
+          "RMSNorm (reference math)",
+          0.259,
+          64.9,
+          1.404
+        ],
+        [
+          "RMSNorm (ops.rmsnorm: CUDA kernel if available)",
+          0.26,
+          64.6,
+          1.435
+        ]
+      ],
+      "note": "GB/s = (read+write bytes)/time; compare with the device's peak memory bandwidth.",
+      "seconds": 0.5
+    },
+    "decode": {
+      "status": "ok",
+      "title": "Autoregressive decoding (greedy)",
+      "columns": [
+        "model",
+        "batch",
+        "new tokens",
+        "no-cache tok/s",
+        "KV-cache tok/s",
+        "speedup",
+        "identical output"
+      ],
+      "rows": [
+        [
+          "tiny",
+          1,
+          64,
+          2236.0,
+          5589.0,
+          2.5,
+          "yes"
+        ],
+        [
+          "tiny",
+          1,
+          192,
+          1519.0,
+          2386.0,
+          1.57,
+          "yes"
+        ],
+        [
+          "tiny",
+          8,
+          192,
+          2989.0,
+          4853.0,
+          1.62,
+          "yes"
+        ],
+        [
+          "small",
+          1,
+          64,
+          526.0,
+          1636.0,
+          3.11,
+          "yes"
+        ],
+        [
+          "small",
+          1,
+          192,
+          300.0,
+          1460.0,
+          4.86,
+          "yes"
+        ],
+        [
+          "small",
+          8,
+          192,
+          452.0,
+          4436.0,
+          9.82,
+          "yes"
+        ]
+      ],
+      "note": "Window is at most block_size; beyond it both paths re-encode the window.",
+      "seconds": 28.9
+    },
+    "train": {
+      "status": "ok",
+      "title": "Training step throughput (batch 16, random tokens)",
+      "columns": [
+        "model",
+        "variant",
+        "step ms",
+        "tokens/s",
+        "MFU"
+      ],
+      "rows": [
+        [
+          "tiny",
+          "manual attn + LayerNorm",
+          32.0,
+          63950.0,
+          "n/a"
+        ],
+        [
+          "tiny",
+          "SDPA + LayerNorm",
+          32.0,
+          63919.0,
+          "n/a"
+        ],
+        [
+          "tiny",
+          "SDPA + RMSNorm",
+          33.2,
+          61738.0,
+          "n/a"
+        ],
+        [
+          "small",
+          "manual attn + LayerNorm",
+          419.5,
+          9764.0,
+          "n/a"
+        ],
+        [
+          "small",
+          "SDPA + LayerNorm",
+          405.1,
+          10112.0,
+          "n/a"
+        ],
+        [
+          "small",
+          "SDPA + RMSNorm",
+          416.7,
+          9828.0,
+          "n/a"
+        ]
+      ],
+      "note": "MFU only where the device's published peak is known (A100/H100/T4/L4).",
+      "seconds": 25.7
+    },
+    "data": {
+      "status": "ok",
+      "title": "Batch assembly, 32x128 windows over a 2M-token corpus",
+      "columns": [
+        "pipeline",
+        "batches/s"
+      ],
+      "rows": [
+        [
+          "DataLoader (workers=0)",
+          32415.0
+        ],
+        [
+          "DataLoader (workers=2)",
+          8664.0
+        ],
+        [
+          "DataLoader (workers=4)",
+          10329.0
+        ],
+        [
+          "TextDataset.batch (vectorised, used by train.py)",
+          78460.0
+        ]
+      ],
+      "note": "Worker start-up is excluded. The old benchmark timed start-up on a tiny in-memory tensor.",
+      "seconds": 2.9
+    },
+    "precision": {
+      "status": "ok",
+      "title": "Matmul 512x512",
+      "columns": [
+        "precision",
+        "ms",
+        "TFLOPS"
+      ],
+      "rows": [
+        [
+          "fp32",
+          0.16,
+          1.723
+        ],
+        [
+          "bf16 autocast",
+          69.55,
+          0.004
+        ]
+      ],
+      "note": "On CPUs without a fast bf16 matmul path, autocast is far slower than fp32 - which is why train.py enables AMP on CUDA only.",
+      "seconds": 0.6
+    },
+    "scaling": {
+      "status": "ok",
+      "title": "DDP weak scaling (Gloo on CPU, tiny model, 8 sequences/rank)",
+      "columns": [
+        "world",
+        "tokens/s (median)",
+        "std",
+        "efficiency"
+      ],
+      "rows": [
+        [
+          1,
+          57349.0,
+          231.0,
+          1.0
+        ],
+        [
+          2,
+          78037.0,
+          411.0,
+          0.68
+        ],
+        [
+          4,
+          97704.0,
+          3911.0,
+          0.426
+        ]
+      ],
+      "note": "efficiency = tokens/s / (world x single-rank tokens/s). CPU ranks share one chip's cores and memory bandwidth, so this demonstrates the machinery, not GPU scaling.",
+      "seconds": 14.9
+    },
+    "memory": {
+      "status": "skipped",
+      "title": "Peak GPU memory: DDP vs FSDP vs FSDP+activation checkpointing",
+      "reason": "needs >= 2 CUDA GPUs (memory savings cannot be measured on CPU)",
+      "seconds": 0.0
+    },
+    "kernels": {
+      "status": "skipped",
+      "title": "Custom CUDA kernels vs PyTorch",
+      "reason": "needs an NVIDIA GPU and the CUDA toolkit (nvcc)",
+      "seconds": 0.0
+    }
+  }
+}

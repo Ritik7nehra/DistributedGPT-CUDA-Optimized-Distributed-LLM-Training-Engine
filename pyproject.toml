@@ -1,0 +1,18 @@
+[project]
+name = "distributed-gpt"
+version = "0.2.0"
+description = "From-scratch GPT training engine: DDP, FSDP, custom CUDA kernels, KV-cache inference"
+requires-python = ">=3.10"
+readme = "README.md"
+license = { text = "MIT" }
+
+[tool.pytest.ini_options]
+# `src`, `monitoring` and the repo root are import roots (the code base uses flat imports
+# such as `from model import GPT` and `from dgpt_kernels import ops`).
+pythonpath = ["src", "monitoring", "."]
+testpaths = ["tests"]
+markers = [
+    "gpu: needs a CUDA device (skipped automatically elsewhere)",
+    "slow: takes more than a few seconds on CPU",
+]
+filterwarnings = ["ignore::UserWarning:torch.*"]
