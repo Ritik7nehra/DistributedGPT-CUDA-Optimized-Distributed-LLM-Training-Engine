@@ -134,6 +134,23 @@ _On CPUs without a fast bf16 matmul path, autocast is far slower than fp32 - whi
 
 _GB/s is effective bandwidth; compare with the GPU's peak (e.g. T4 320 GB/s)._
 
+**Decode vs the bandwidth floor** (recorded KV-cache decode rows; floor from `src/roofline.py`, Tesla T4 datasheet peaks)
+
+| model | batch | new tokens | measured ms/step | floor ms/step | bound | floor as % of measured | regime |
+|---|---|---|---|---|---|---|---|
+| tiny | 1 | 64 | 2.76 | 0.0106 | memory | 0.4% | pure decode |
+| tiny | 1 | 192 | 2.07 | n/a | n/a | n/a | 8+192 tokens > block_size 128: re-encodes the window each step |
+| tiny | 8 | 192 | 2.39 | n/a | n/a | n/a | 8+192 tokens > block_size 128: re-encodes the window each step |
+| small | 1 | 64 | 3.06 | 0.136 | memory | 4.4% | pure decode |
+| small | 1 | 192 | 4.27 | 0.14 | memory | 3.3% | pure decode |
+| small | 8 | 192 | 3.07 | 0.182 | memory | 5.9% | pure decode |
+
+_Across the pure-decode rows the measured step time varies 1.5x while the bandwidth floor varies 17x. Arithmetic intensity is 0.5-3.1 FLOPs/byte against a ridge point of 25, so every step is memory-bound and the floor is bytes/bandwidth._
+
+_Static-cache / CUDA-graph decoding is not measured on this GPU yet (`python benchmarks/run_all.py --suites decode_overhead`)._
+
+_No kernel-launch profile of a decode step is recorded for this GPU yet (`python scripts/profile_decode.py`)._
+
 **Training study** (same model, several seeds)
 
 **tesla-t4-x1** - Tesla T4, 1 GPU(s), CUDA 13.0, NCCL 2.30.7 - x86_64, 2 logical CPUs, 12.7 GB RAM, Python 3.13.18, PyTorch 2.14.1+cu130, commit `5aebe52` (+local changes)
@@ -161,6 +178,11 @@ _Corpus sha256 `3efc0c329cae10bc...`; MFU uses the GPU's published peak (fp16 te
 
 _Correctness on this GPU (pytest including the GPU-only tests, DDP/FSDP2 equivalence) is not recorded yet._
 <!-- CUDA:END -->
+
+**Open investigation:** on this T4 the KV cache does not speed up small-batch decoding, and the step time
+is far above what memory bandwidth allows. [`docs/DECODE_INVESTIGATION.md`](docs/DECODE_INVESTIGATION.md)
+states the hypotheses and what each predicts; `src/static_decode.py` (static cache + CUDA graph),
+`src/roofline.py` and `scripts/profile_decode.py` are the tools, and the next GPU run records the answer.
 
 ## What's in the box
 
