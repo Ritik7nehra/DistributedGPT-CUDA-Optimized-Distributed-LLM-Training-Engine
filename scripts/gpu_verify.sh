@@ -7,8 +7,9 @@
 # It runs, in order, and records everything under benchmarks/results/ and runs/<label>/:
 #   1. the full pytest suite, including the GPU-only CUDA-kernel tests
 #   2. DDP / FSDP2 equivalence against a single process over NCCL (needs >= 2 GPUs)
-#   3. every benchmark suite: custom CUDA kernels, attention, norm, decode, train+MFU,
-#      DDP scaling over NCCL, peak memory of DDP vs FSDP vs FSDP+activation checkpointing
+#   3. every benchmark suite: custom CUDA kernels, attention, norm, decode (dynamic cache vs static
+#      cache vs CUDA graph), train+MFU, DDP scaling over NCCL, peak memory of DDP vs FSDP vs
+#      FSDP+activation checkpointing - plus a profiler pass over one decode step (launches/step, GPU idle)
 #   4. the multi-seed training study
 #   5. real torchrun DDP and FSDP training runs (when >= 2 GPUs)
 # and finishes by regenerating benchmarks/RESULTS.md and bundling a gpu_evidence_<label>.tgz.
@@ -53,6 +54,7 @@ step() { # step <name> <command...>
 [ -f data/input.txt ] || ${PY} scripts/prepare_data.py     # offline corpus; or set up data/input.txt yourself
 step "verify_all (pytest + NCCL equivalence)" ${PY} scripts/verify_all.py --label "${LABEL}"
 step "benchmarks"                             ${PY} benchmarks/run_all.py --label "${LABEL}"
+step "decode profile (small, batch 1)"      ${PY} scripts/profile_decode.py --size small --batch 1 --new 64 --label "${LABEL}"
 step "training study"                         ${PY} scripts/run_study.py --steps 1500 --label "${LABEL}"
 step "single-GPU training (gpt_small, MFU)"   ${PY} src/train.py --data data/input.txt --config configs/gpt_small.yaml \
                                                 --max-steps 1000 --out-dir "${OUT}/single"

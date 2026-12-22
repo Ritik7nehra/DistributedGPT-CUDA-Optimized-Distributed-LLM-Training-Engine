@@ -9,8 +9,10 @@ from __future__ import annotations
 import glob
 import json
 import os
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, ".."))
 RESULTS = os.path.join(HERE, "results")
 PEAK_GBPS = {"T4": 320.0}  # published memory bandwidth; only add a GPU once its datasheet value is checked
 
@@ -274,7 +276,62 @@ def run_md(run):
             f"({'fp16 tensor-core' if env.get('gpu_name') else 'n/a'}).{note}_", ""]
 
 
-def build_cuda_section(perf, verif, studies, runs):
+PROMPT_LEN = 8  # run_all.suite_decode starts every generation from an 8-token prompt
+
+
+def decode_roofline_md(r):
+    """Recorded decode rows against the device's bandwidth floor (empty if no datasheet spec / no data)."""
+    sys.path[:0] = [os.path.join(ROOT, "src"), ROOT]
+    from benchmarks import run_all  # model sizes live next to the benchmarks that use them
+    from model import GPTConfig
+    from roofline import decode_step_cost, find_spec, step_floor
+
+    spec = find_spec(r["environment"].get("gpu_name"))
+    dec = r["suites"].get("decode")
+    if spec is None or not dec or dec["status"] != "ok":
+        return []
+    rows, measured, floors, intens, ridge = [], [], [], [], None
+    for size, batch, new, _nocache, kv_tps, *_ in dec["rows"]:
+        cfg = GPTConfig(vocab_size=96, dropout=0.0, **run_all.SIZES[size])
+        step_ms = 1000.0 * batch / float(kv_tps)
+        if PROMPT_LEN + new > cfg.block_size:
+            rows.append([size, batch, new, f"{step_ms:.3g}", "n/a", "n/a", "n/a",
+                         f"{PROMPT_LEN}+{new} tokens > block_size {cfg.block_size}: re-encodes the window each step"])
+            continue
+        f = step_floor(decode_step_cost(cfg, batch, ctx=PROMPT_LEN + new // 2), spec)
+        measured.append(step_ms), floors.append(f["floor_ms"]), intens.append(f["intensity"])
+        ridge = f["ridge"]
+        rows.append([size, batch, new, f"{step_ms:.3g}", f"{f['floor_ms']:.3g}", f["bound"],
+                     f"{f['floor_ms'] / step_ms * 100:.1f}%", "pure decode"])
+    if not measured:
+        return []
+    span = (f"Across the pure-decode rows the measured step time varies {max(measured) / min(measured):.1f}x while the "
+            f"bandwidth floor varies {max(floors) / min(floors):.0f}x. Arithmetic intensity is {min(intens):.1f}-"
+            f"{max(intens):.1f} FLOPs/byte against a ridge point of {ridge:.0f}, so every step is memory-bound "
+            f"and the floor is bytes/bandwidth.")
+    return ["**Decode vs the bandwidth floor** (recorded KV-cache decode rows; floor from `src/roofline.py`, "
+            f"{spec.name} datasheet peaks)", "",
+            md_table(["model", "batch", "new tokens", "measured ms/step", "floor ms/step", "bound",
+                      "floor as % of measured", "regime"], rows), "", f"_{span}_", ""]
+
+
+def profile_md(p):
+    pr = p["profile"]
+    f = lambda x, d=2: "n/a" if x is None else f"{x:.{d}f}"  # noqa: E731
+    rows = [[name, f(v["wall_ms_per_step"], 3), f(v["launches_per_step"], 0), f(v["device_ops_per_step"], 0),
+             f(v["aten_calls_per_step"], 0), f(v["gpu_busy_ms_per_step"], 3),
+             "n/a" if v["gpu_idle_fraction"] is None else f"{v['gpu_idle_fraction'] * 100:.0f}%"]
+            for name, v in pr["variants"].items()]
+    out = [f"**Decode step profile** - `{pr['size']}` model, batch {pr['batch']}, {pr['new_tokens']} new tokens "
+           f"(`scripts/profile_decode.py`)", "",
+           md_table(["variant", "wall ms/step", "host launches/step", "device ops/step", "aten calls/step (nested)",
+                     "GPU busy ms/step", "GPU idle"], rows), ""]
+    if pr.get("graph_error"):
+        out += [f"_CUDA-graph variant unavailable: {short(pr['graph_error'])}_", ""]
+    return out
+
+
+def build_cuda_section(perf, verif, studies, runs, profiles=()):
     """Every recorded NVIDIA-GPU result, in full, for the README (a pure function of the JSON)."""
     gpus = [r for r in perf if (r["environment"].get("device") or "").startswith("cuda")]
     if not gpus:
@@ -288,6 +345,16 @@ def build_cuda_section(perf, verif, studies, runs):
         L += [f"### {hw(env)} ({env.get('gpu_count', 1)} GPU, {env.get('gpu_mem_gb', '?')} GB)", "", env_line(env), ""]
         for res in r["suites"].values():
             L += suite_md(res, truncate=True)
+        L += decode_roofline_md(r)
+        if "decode_overhead" not in r["suites"]:
+            L += ["_Static-cache / CUDA-graph decoding is not measured on this GPU yet "
+                  "(`python benchmarks/run_all.py --suites decode_overhead`)._", ""]
+        mine = [p for p in profiles if p["environment"].get("gpu_name") == env.get("gpu_name")]
+        for p in mine:
+            L += profile_md(p)
+        if not mine:
+            L += ["_No kernel-launch profile of a decode step is recorded for this GPU yet "
+                  "(`python scripts/profile_decode.py`)._", ""]
         for s in studies:
             if s["label"] == r["label"]:
                 L += ["**Training study** (same model, several seeds)", ""] + study_md(s)
@@ -309,6 +376,7 @@ def replace_block(text, start, end, body):
 def main() -> None:
     verif, studies, perf = load("verification-*.json"), load("study-*.json"), load("*.json")
     runs = load("train-*.json")  # summary.json of full src/train.py runs
+    profiles = load("profile-*.json")  # scripts/profile_decode.py
     perf = [r for r in perf if "suites" in r]
     has_cuda = any((r["environment"].get("device") or "").startswith("cuda") and r["environment"].get("gpu_name")
                    for r in perf)
@@ -345,6 +413,7 @@ def main() -> None:
         L += [f"### {r['label']}", "", env_line(r["environment"]) + (" - quick mode" if r.get("quick") else ""), ""]
         for res in r["suites"].values():
             L += suite_md(res)
+        L += decode_roofline_md(r)
     if not perf:
         L += ["_Run `python benchmarks/run_all.py`._", ""]
 
@@ -353,6 +422,12 @@ def main() -> None:
         L += run_md(run)
     if not runs:
         L += ["_Run `python src/train.py ...` and copy its `summary.json` to `benchmarks/results/train-<label>.json`._", ""]
+
+    L += ["## 5. Decode profiles", ""]
+    for p in profiles:
+        L += [f"### {p['label']}", "", env_line(p["environment"]), ""] + profile_md(p)
+    if not profiles:
+        L += ["_Run `python scripts/profile_decode.py`._", ""]
 
     evidence = build_evidence(perf, verif)
     with open(os.path.join(HERE, "..", "webapp", "evidence.json"), "w", encoding="utf-8") as f:
@@ -363,7 +438,7 @@ def main() -> None:
     text = replace_block(text, "<!-- RESULTS:START -->", "<!-- RESULTS:END -->",
                          build_headline(perf, verif, studies, runs))
     text = replace_block(text, "<!-- CUDA:START -->", "<!-- CUDA:END -->",
-                         build_cuda_section(perf, verif, studies, runs))
+                         build_cuda_section(perf, verif, studies, runs, profiles))
     open(readme, "w", encoding="utf-8").write(text)
 
     path = os.path.join(HERE, "RESULTS.md")

@@ -406,10 +406,67 @@ def suite_kernels(device, quick):
                  "GB/s is effective bandwidth; compare with the GPU's peak (e.g. T4 320 GB/s).")
 
 
+def suite_decode_overhead(device, quick):
+    """Is decoding limited by the GPU or by the host? Dynamic cache vs static cache vs CUDA graph."""
+    from roofline import decode_step_cost, find_spec, step_floor
+    from static_decode import StaticDecoder
+
+    on_cuda = device.startswith("cuda")
+    spec = find_spec(torch.cuda.get_device_name(0)) if on_cuda else None
+    sizes = ["tiny"] if quick else ["tiny", "small"]
+    cases = [(1, 32)] if quick else [(1, 64), (1, 112), (8, 112)]
+    prompt_len = 8
+    rows = []
+    for size in sizes:
+        cfg = GPTConfig(vocab_size=96, dropout=0.0, **SIZES[size])
+        model = GPT(cfg).to(device).eval()
+        for batch, new in cases:
+            prompt = torch.randint(0, 96, (batch, prompt_len), device=device)
+            total = prompt_len + new
+            reference = model.generate(prompt, new, temperature=0, use_cache=True)
+            runs = {"dynamic": lambda: model.generate(prompt, new, temperature=0, use_cache=True)}
+            eager = StaticDecoder(model, batch, max_len=total, use_graph=False)
+            runs["static"] = lambda: eager.generate(prompt, new)
+            graph_error = None
+            if on_cuda:
+                try:
+                    graphed = StaticDecoder(model, batch, max_len=total, use_graph=True)
+                    runs["graph"] = lambda: graphed.generate(prompt, new)
+                except Exception as exc:  # a failed capture must not discard the other two columns
+                    graph_error = f"{type(exc).__name__}: {exc}"
+            tps, same = {}, True
+            for name, fn in runs.items():
+                ms = bench(fn, device, warmup=2, iters=1, repeats=3)["median_ms"]
+                tps[name] = (batch * new / (ms / 1000), ms / new)  # tokens/s, ms per step (prefill amortised)
+                same = same and torch.equal(fn(), reference)
+            graph_cell = fmt(tps["graph"][0], 0) if "graph" in tps else "n/a (no CUDA)" if not on_cuda else "error"
+            floor = ratio = "n/a"
+            if spec is not None:
+                floor_ms = step_floor(decode_step_cost(cfg, batch, ctx=total), spec)["floor_ms"]
+                floor = fmt(floor_ms, 3)
+                if "graph" in tps:
+                    ratio = fmt(tps["graph"][1] / floor_ms, 1)
+            rows.append([size, batch, new, fmt(tps["dynamic"][0], 0), fmt(tps["static"][0], 0), graph_cell,
+                         fmt(tps["graph"][0] / tps["dynamic"][0], 2) if "graph" in tps else "n/a",
+                         fmt(tps["dynamic"][1], 3), fmt(tps["graph"][1], 3) if "graph" in tps else "n/a",
+                         floor, ratio, "yes" if same else "NO"])
+            if graph_error:
+                rows[-1][5] = f"error: {graph_error[:80]}"
+    note = ("Static cache is sized to prompt+new tokens (a server would round up to a bucket) and attends over all of "
+            "it with a mask; the CUDA graph replays the whole step with one launch. ms/step includes the one-off "
+            "prefill spread over the new tokens. Floor = max(bytes/bandwidth, FLOPs/peak) from src/roofline.py "
+            "(published datasheet peaks; 'n/a' where no spec is listed). 'graph/floor' = how many times slower than "
+            "the floor the graph variant is.")
+    return table("Decode overhead: dynamic KV cache vs static cache vs static cache + CUDA graph",
+                 ["model", "batch", "new tokens", "dynamic tok/s", "static tok/s", "static+graph tok/s",
+                  "graph vs dynamic", "dynamic ms/step", "graph ms/step", "floor ms/step", "graph/floor",
+                  "identical output"], rows, note)
+
+
 SUITES = {
     "attention": suite_attention, "norm": suite_norm, "decode": suite_decode, "train": suite_train,
     "data": suite_data, "precision": suite_precision, "scaling": suite_scaling, "memory": suite_memory,
-    "kernels": suite_kernels,
+    "kernels": suite_kernels, "decode_overhead": suite_decode_overhead,
 }
 
 

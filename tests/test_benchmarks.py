@@ -75,26 +75,64 @@ def readme_text():
 
 def recorded():
     perf = [r for r in report.load("*.json") if "suites" in r]
-    return (perf, report.load("verification-*.json"), report.load("study-*.json"), report.load("train-*.json"))
+    return (perf, report.load("verification-*.json"), report.load("study-*.json"), report.load("train-*.json"),
+            report.load("profile-*.json"))
 
 
 def test_readme_result_blocks_are_in_sync_with_the_recorded_json():
     """README numbers are generated, never typed: if someone edits the JSON or the README by hand
     (or forgets `python benchmarks/report.py`), this fails."""
-    perf, verif, studies, runs = recorded()
+    perf, verif, studies, runs, profiles = recorded()
     text = readme_text()
     assert report.build_headline(perf, verif, studies, runs) in text
-    assert report.build_cuda_section(perf, verif, studies, runs) in text
+    assert report.build_cuda_section(perf, verif, studies, runs, profiles) in text
 
 
 def test_cuda_section_lists_everything_recorded_for_the_gpu_including_failures():
-    perf, verif, studies, runs = recorded()
+    perf, verif, studies, runs, profiles = recorded()
     gpu = next((r for r in perf if (r["environment"].get("device") or "").startswith("cuda")), None)
     if gpu is None:
         pytest.skip("no CUDA result recorded")
-    section = report.build_cuda_section(perf, verif, studies, runs)
+    section = report.build_cuda_section(perf, verif, studies, runs, profiles)
     for res in gpu["suites"].values():
         assert res["title"] in section or res["status"] == "error"  # every suite appears, ok or not
         if res["status"] != "ok":
             assert res["status"] in section                          # failures/skips are stated, not hidden
     assert "Custom CUDA kernels vs PyTorch" in section
+
+
+def test_decode_overhead_suite_runs_on_cpu_and_outputs_are_identical():
+    res = run_all.suite_decode_overhead("cpu", quick=True)
+    assert res["status"] == "ok"
+    row = dict(zip(res["columns"], res["rows"][0]))
+    assert row["identical output"] == "yes"  # static cache must reproduce the dynamic cache token for token
+    assert row["static+graph tok/s"].startswith("n/a") and row["floor ms/step"] == "n/a"  # no CUDA, no datasheet
+
+
+def test_decode_vs_roofline_is_derived_from_the_recorded_t4_decode_rows():
+    t4 = next((r for r in report.load("*.json") if "suites" in r and r["environment"].get("gpu_name") == "Tesla T4"
+               and "decode" in r["suites"]), None)
+    if t4 is None:
+        pytest.skip("no T4 result recorded")
+    md = "\n".join(report.decode_roofline_md(t4))
+    assert "memory" in md and "pure decode" in md
+    assert "re-encodes the window" in md  # tiny with 192 new tokens overflows block_size 128: not pure decode
+    assert "measured step time varies" in md
+
+
+def test_decode_vs_roofline_is_empty_without_a_datasheet_spec():
+    cpu = {"environment": {"gpu_name": None}, "suites": {"decode": {"status": "ok", "rows": []}}}
+    assert report.decode_roofline_md(cpu) == []
+
+
+def test_profile_table_renders_and_marks_missing_numbers():
+    prof = {"profile": {"size": "small", "batch": 1, "new_tokens": 64, "graph_error": "RuntimeError: capture failed",
+                        "variants": {"dynamic KV cache": {"wall_ms_per_step": 3.0, "launches_per_step": 400.0,
+                                                          "device_ops_per_step": 410.0, "aten_calls_per_step": 575.0,
+                                                          "gpu_busy_ms_per_step": 0.4, "gpu_idle_fraction": 0.87},
+                                     "static cache (eager)": {"wall_ms_per_step": 0.2, "launches_per_step": 0.0,
+                                                              "device_ops_per_step": 0.0, "aten_calls_per_step": 659.0,
+                                                              "gpu_busy_ms_per_step": None,
+                                                              "gpu_idle_fraction": None}}}}
+    md = "\n".join(report.profile_md(prof))
+    assert "87%" in md and "n/a" in md and "capture failed" in md
