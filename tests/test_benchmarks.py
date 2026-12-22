@@ -59,3 +59,42 @@ def test_old_training_summaries_report_the_dtype_they_really_used():
     assert report.amp_label(run) == "bf16"        # train.py autocast to the configured dtype on CUDA then
     assert report.amp_label({"amp_dtype_used": "float16", "environment": {}}) == "float16"
     assert report.amp_label({"amp_dtype_used": None, "environment": {}}) == "fp32"
+
+
+def test_markdown_tables_escape_pipes_inside_cells():
+    """`max |diff|` in a header or cell used to add phantom columns and break the table."""
+    out = report.md_table(["a", "max |diff|"], [["x", "1e-7 |err|"]])
+    for line in out.splitlines():
+        assert line.replace("\\|", "").count("|") == 3  # exactly two columns
+
+
+def readme_text():
+    with open(os.path.join(os.path.dirname(RESULTS), "..", "README.md"), encoding="utf-8") as f:
+        return f.read()
+
+
+def recorded():
+    perf = [r for r in report.load("*.json") if "suites" in r]
+    return (perf, report.load("verification-*.json"), report.load("study-*.json"), report.load("train-*.json"))
+
+
+def test_readme_result_blocks_are_in_sync_with_the_recorded_json():
+    """README numbers are generated, never typed: if someone edits the JSON or the README by hand
+    (or forgets `python benchmarks/report.py`), this fails."""
+    perf, verif, studies, runs = recorded()
+    text = readme_text()
+    assert report.build_headline(perf, verif, studies, runs) in text
+    assert report.build_cuda_section(perf, verif, studies, runs) in text
+
+
+def test_cuda_section_lists_everything_recorded_for_the_gpu_including_failures():
+    perf, verif, studies, runs = recorded()
+    gpu = next((r for r in perf if (r["environment"].get("device") or "").startswith("cuda")), None)
+    if gpu is None:
+        pytest.skip("no CUDA result recorded")
+    section = report.build_cuda_section(perf, verif, studies, runs)
+    for res in gpu["suites"].values():
+        assert res["title"] in section or res["status"] == "error"  # every suite appears, ok or not
+        if res["status"] != "ok":
+            assert res["status"] in section                          # failures/skips are stated, not hidden
+    assert "Custom CUDA kernels vs PyTorch" in section
