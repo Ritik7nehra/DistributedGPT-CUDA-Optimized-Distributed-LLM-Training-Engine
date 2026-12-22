@@ -114,3 +114,23 @@ def test_resolve_amp_dtype_leaves_other_devices_and_explicit_fp16_alone(monkeypa
     assert engine.resolve_amp_dtype("cuda", torch.float16) == (torch.float16, None)
     # fp16 on CUDA is the case that needs a GradScaler; bf16 is not
     assert engine.make_grad_scaler("cuda", True, torch.bfloat16) is None
+
+
+def test_shutdown_waits_for_peers_only_after_a_clean_run(monkeypatch):
+    """CI saw `process 1 terminated with signal SIGABRT` when one rank destroyed the process
+    group while its peer was still in its last collective."""
+    import parallel
+
+    def run(clean):
+        calls = []
+        monkeypatch.setattr(parallel.dist, "is_initialized", lambda: True)
+        monkeypatch.setattr(parallel.dist, "barrier", lambda *a, **k: calls.append("barrier"))
+        monkeypatch.setattr(parallel.dist, "destroy_process_group", lambda *a, **k: calls.append("destroy"))
+        parallel.shutdown(parallel.DistCtx(rank=1, world=2, strategy="ddp"), clean)
+        return calls
+
+    assert run(True) == ["barrier", "destroy"]
+    assert run(False) == ["destroy"]  # a crashed peer would never reach the barrier
+    # single-process runs never touch the process group
+    monkeypatch.setattr(parallel.dist, "is_initialized", lambda: pytest.fail("must not be called"))
+    parallel.shutdown(parallel.DistCtx(), True)

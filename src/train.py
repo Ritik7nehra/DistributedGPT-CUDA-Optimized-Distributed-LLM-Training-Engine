@@ -143,11 +143,14 @@ def train(
     (used to test resume). In distributed runs every rank must call this function.
     """
     ctx = init_distributed(strategy, device)
+    clean = False
     try:
-        return _train(cfg, data_path, out_dir, ctx, seed, resume, compile_model, peak_tflops,
-                      quiet or not ctx.is_main, activation_checkpointing, stop_step)
+        result = _train(cfg, data_path, out_dir, ctx, seed, resume, compile_model, peak_tflops,
+                        quiet or not ctx.is_main, activation_checkpointing, stop_step)
+        clean = True
+        return result
     finally:
-        shutdown(ctx)
+        shutdown(ctx, clean)
 
 
 def _train(cfg, data_path, out_dir, ctx, seed, resume, compile_model, peak_tflops, quiet,
