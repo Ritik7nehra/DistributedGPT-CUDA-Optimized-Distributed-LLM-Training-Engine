@@ -1,6 +1,6 @@
 # Config for multi-GPU DDP / FSDP runs. Larger model, larger effective
 # batch size via gradient accumulation, tuned for a single node with
-# several GPUs (see distributed/ddp_train.py, distributed/fsdp_train.py).
+# several GPUs (see dgpt_dist/ddp_train.py, dgpt_dist/fsdp_train.py).
 model:
   block_size: 512
   n_layer: 8

@@ -33,8 +33,8 @@ def test_every_python_file_compiles(rel):
     "module",
     ["model", "train", "generate", "engine", "parallel", "envinfo", "checkpoint_utils",
      "metrics_logger", "gpu_monitor", "dgpt_kernels.ops", "dgpt_kernels.bindings.build",
-     "distributed.ddp_train", "distributed.fsdp_train", "distributed.verify_equivalence",
-     "distributed.launch_local", "inference.api"],
+     "dgpt_dist.ddp_train", "dgpt_dist.fsdp_train", "dgpt_dist.verify_equivalence",
+     "dgpt_dist.launch_local", "inference.api"],
 )
 def test_module_imports(module):
     sys.path.insert(0, os.path.join(ROOT, "monitoring"))
@@ -42,8 +42,58 @@ def test_module_imports(module):
 
 
 def test_cli_help_runs_for_entry_points():
-    for script in ["src/train.py", "src/generate.py", "distributed/ddp_train.py",
-                   "distributed/fsdp_train.py", "distributed/launch_local.py",
-                   "distributed/verify_equivalence.py", "scripts/prepare_data.py"]:
+    for script in ["src/train.py", "src/generate.py", "dgpt_dist/ddp_train.py",
+                   "dgpt_dist/fsdp_train.py", "dgpt_dist/launch_local.py",
+                   "dgpt_dist/verify_equivalence.py", "scripts/prepare_data.py"]:
         r = subprocess.run([sys.executable, os.path.join(ROOT, script), "--help"], capture_output=True, text=True)
         assert r.returncode == 0, f"{script} --help failed:\n{r.stderr[-500:]}"
+
+
+def test_repo_packages_cannot_be_shadowed_by_installed_ones():
+    """The first T4 run died with `No module named 'distributed.verify_equivalence'`.
+
+    Colab ships dask's `distributed` package; our own `distributed/` directory had no
+    __init__.py, so it was a namespace package and any regular package of that name won.
+    Every top-level package here must (a) be a regular package and (b) not share its name
+    with anything importable from outside the repo.
+    """
+    import importlib.util
+
+    pkgs = [d for d in sorted(os.listdir(ROOT))
+            if os.path.isfile(os.path.join(ROOT, d, "__init__.py")) and not d.startswith((".", "tests"))]
+    assert {"dgpt_dist", "dgpt_kernels", "inference", "benchmarks"} <= set(pkgs)
+    outside = [p for p in sys.path
+               if os.path.abspath(p or os.getcwd()) not in (ROOT, os.path.join(ROOT, "src"),
+                                                            os.path.join(ROOT, "monitoring"))]
+    def lives_outside_repo(name):
+        spec = importlib.util.find_spec(name)
+        if spec is None:
+            return False
+        where = spec.origin if spec.origin not in (None, "namespace") else None
+        where = where or next(iter(spec.submodule_search_locations or []), "")
+        return not os.path.abspath(where).startswith(ROOT)  # an editable install maps back into the repo
+
+    saved, sys.path[:] = sys.path[:], outside
+    try:
+        clashes = [p for p in pkgs if lives_outside_repo(p)]
+    finally:
+        sys.path[:] = saved
+    assert not clashes, f"{clashes} shadow (or are shadowed by) installed packages; rename them"
+
+
+def test_untracked_result_files_do_not_mark_the_commit_dirty(tmp_path, monkeypatch):
+    """The first T4 run reported `commit 5aebe52 (+local changes)` because the run itself had
+    written untracked result JSON; only tracked modifications may count."""
+    import envinfo
+
+    calls = []
+
+    def fake_git(*args):
+        calls.append(args)
+        return "abc1234" if args[0] == "rev-parse" else ""
+
+    monkeypatch.setattr(envinfo, "_git", fake_git)
+    env = envinfo.collect_environment("cpu")
+    status = next(c for c in calls if c[0] == "status")
+    assert "--untracked-files=no" in status
+    assert env["git_dirty"] is False

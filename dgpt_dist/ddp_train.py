@@ -1,6 +1,6 @@
 """Multi-GPU (or multi-process CPU/Gloo) training with PyTorch DDP.
 
-    torchrun --standalone --nproc_per_node=2 distributed/ddp_train.py \
+    torchrun --standalone --nproc_per_node=2 dgpt_dist/ddp_train.py \
         --data data/input.txt --config configs/distributed.yaml
 
 This is a thin launcher: the loop is ``train.train(strategy="ddp")``, i.e. the same code path

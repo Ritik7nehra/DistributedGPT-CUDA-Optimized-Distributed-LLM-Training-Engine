@@ -15,6 +15,6 @@ export NCCL_DEBUG=WARN
 export TORCH_NCCL_ASYNC_ERROR_HANDLING=1
 # STRATEGY=fsdp sbatch slurm/single_node.slurm   to run FSDP2 instead of DDP
 STRATEGY=${STRATEGY:-ddp}
-torchrun --standalone --nproc_per_node=4 distributed/${STRATEGY}_train.py \
+torchrun --standalone --nproc_per_node=4 dgpt_dist/${STRATEGY}_train.py \
   --data data/input.txt --config configs/distributed.yaml \
   --out-dir checkpoints_distributed/$SLURM_JOB_ID

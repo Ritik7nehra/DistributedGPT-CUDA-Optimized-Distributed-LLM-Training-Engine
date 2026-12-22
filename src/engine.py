@@ -26,6 +26,30 @@ def amp_supported(device_type: str, dtype: torch.dtype = torch.bfloat16) -> bool
     return False
 
 
+def cuda_bf16_native() -> bool:
+    """bf16 tensor cores exist from Ampere (compute capability 8.0) on.
+
+    A T4 (7.5) can emulate bf16, but measured on a real T4: a 4096x4096 matmul runs at 2.1 TFLOPS in
+    bf16 autocast vs 3.7 in fp32 and 19.1 in fp16 (benchmarks/results/tesla-t4-x1.json).
+    """
+    return torch.cuda.is_available() and torch.cuda.get_device_capability()[0] >= 8
+
+
+def resolve_amp_dtype(device_type: str, requested: torch.dtype, strategy: str = "single"):
+    """Pick the mixed-precision dtype that is actually fast on this hardware.
+
+    Returns ``(dtype, note)``. ``dtype`` is ``None`` when mixed precision should be switched off.
+    A request for bf16 on a CUDA GPU without native bf16 becomes fp16 (with loss scaling, which
+    ``make_grad_scaler`` provides); under FSDP it falls back to fp32 because fp16 + sharded
+    gradient scaling has not been verified here.
+    """
+    if device_type == "cuda" and requested == torch.bfloat16 and not cuda_bf16_native():
+        if strategy == "fsdp":
+            return None, "GPU has no native bf16 and fp16 with FSDP is unverified: using fp32"
+        return torch.float16, "GPU has no native bf16 (emulated, slower than fp32): using fp16 autocast with loss scaling"
+    return requested, None
+
+
 def autocast_context(device_type: str, enabled: bool, dtype: torch.dtype = torch.bfloat16):
     if enabled and amp_supported(device_type, dtype):
         return torch.autocast(device_type=device_type, dtype=dtype)

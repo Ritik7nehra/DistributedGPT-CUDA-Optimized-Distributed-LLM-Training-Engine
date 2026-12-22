@@ -1,0 +1,96 @@
+{
+  "config": {
+    "model": {
+      "block_size": 256,
+      "n_layer": 6,
+      "n_head": 6,
+      "n_embd": 384,
+      "dropout": 0.1,
+      "norm": "layernorm",
+      "flash": true,
+      "tie_weights": false
+    },
+    "train": {
+      "batch_size": 32,
+      "learning_rate": 0.0003,
+      "min_lr": 3e-05,
+      "warmup_steps": 100,
+      "max_steps": 1000,
+      "grad_clip": 1.0,
+      "weight_decay": 0.1,
+      "eval_interval": 250,
+      "eval_batches": 20,
+      "log_interval": 50,
+      "amp": true,
+      "amp_dtype": "bfloat16",
+      "grad_accum_steps": 1
+    }
+  },
+  "seed": 1337,
+  "strategy": "single",
+  "world_size": 1,
+  "environment": {
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "python": "3.13.18",
+    "torch": "2.14.1+cu130",
+    "cpu_model": "Intel(R) Xeon(R) CPU @ 2.00GHz",
+    "cpu_count": 2,
+    "ram_gb": 12.7,
+    "device": "cuda",
+    "git_commit": "5aebe52",
+    "git_dirty": true,
+    "gpu_name": "Tesla T4",
+    "gpu_count": 1,
+    "gpu_mem_gb": 14.6,
+    "cuda": "13.0",
+    "cudnn": 92400,
+    "nccl": "2.30.7"
+  },
+  "corpus": {
+    "path": "input.txt",
+    "sha256": "3efc0c329cae10bc2d08083404fb1f8355d1d46c901f655696e5164bbecbb8ce",
+    "bytes": 2000000,
+    "vocab_size": 96
+  },
+  "params": 10819584,
+  "tokens_per_step": 8192,
+  "steps": 1000,
+  "wall_seconds": 288.42585118299996,
+  "tokens_per_sec": 29556.182453315705,
+  "mfu": 0.0324688614767791,
+  "peak_gpu_mem_mb": 1674.78271484375,
+  "final_train_loss": 1.4453129768371582,
+  "final_val_loss": 1.650351881980896,
+  "best_val_loss": 1.650351881980896,
+  "val_perplexity": 5.208812391960276,
+  "val_bits_per_char": 2.3809544758556065,
+  "history": [
+    {
+      "step": 0,
+      "train_loss": 4.693742752075195,
+      "val_loss": 4.661084175109863
+    },
+    {
+      "step": 250,
+      "train_loss": 2.1227526664733887,
+      "val_loss": 2.3049066066741943
+    },
+    {
+      "step": 500,
+      "train_loss": 1.7975354194641113,
+      "val_loss": 1.9246009588241577
+    },
+    {
+      "step": 750,
+      "train_loss": 1.5122339725494385,
+      "val_loss": 1.7240270376205444
+    },
+    {
+      "step": 999,
+      "train_loss": 1.4453129768371582,
+      "val_loss": 1.650351881980896
+    }
+  ],
+  "checkpoint": "runs/tesla-t4-x1/single/ckpt.pt"
+}

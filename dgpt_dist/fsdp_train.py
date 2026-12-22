@@ -1,6 +1,6 @@
 """FSDP (FULL_SHARD) training with per-block wrapping and optional activation checkpointing.
 
-    torchrun --standalone --nproc_per_node=2 distributed/fsdp_train.py \
+    torchrun --standalone --nproc_per_node=2 dgpt_dist/fsdp_train.py \
         --data data/input.txt --config configs/distributed.yaml --activation-checkpointing
 
 Same loop as every other strategy (``train.train(strategy="fsdp")``). Checkpoints gather the

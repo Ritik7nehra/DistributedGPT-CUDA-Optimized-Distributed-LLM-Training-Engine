@@ -5,6 +5,7 @@
     var el = document.getElementById(id);
     if (!el) return;
     el.innerHTML = '';
+    el.classList.remove('locked'); // a measured card replaces the "awaiting GPU" placeholder
     function add(tag, cls, txt) {
       var n = document.createElement(tag);
       if (cls) n.className = cls;
@@ -44,10 +45,28 @@
     .then(function (e) {
       if (e.decode) {
         var d = e.decode;
+        // The same configuration on every recorded device, so a win on one chip is not shown alone.
+        var others = (d.others || []).map(function (o) {
+          return o.hardware + ': ' + fmtx(o.speedup) + ' (' + Math.round(o.no_cache_tps) + ' → ' + Math.round(o.cache_tps) + ' tok/s)';
+        }).join('; ');
         card('ev-decode', 'KV-cache decoding · measured on ' + d.hardware, fmtx(d.speedup),
-          'Faster generation, identical output',
-          d.model + ' model, batch ' + d.batch + ', ' + d.new_tokens + ' new tokens (tokens/sec). Greedy output matches the uncached path token for token.',
+          'Identical output; speed depends on the hardware',
+          d.model + ' model, batch ' + d.batch + ', ' + d.new_tokens + ' new tokens (tokens/sec). Greedy output matches the uncached path token for token.' +
+            (others ? ' The same configuration elsewhere — ' + others + '. The speedup varies a lot with hardware, model size and batch; the full table is in RESULTS.md.' : ''),
           [['No cache', d.no_cache_tps], ['KV cache', d.cache_tps]]);
+      }
+      if (e.kernel) {
+        var k = e.kernel, vc = k.vs_compile;
+        var rel = !vc ? '' : (vc[1] <= 1.15 && vc[0] >= 0.75
+          ? ' torch.compile reaches similar speed (' + vc[0].toFixed(2) + '×–' + vc[1].toFixed(2) + '×, above 1 = kernel faster), so the hand-written kernel is not a clear win over it.'
+          : ' Versus torch.compile: ' + vc[0].toFixed(2) + '×–' + vc[1].toFixed(2) + '× (above 1 = kernel faster).');
+        card('ev-kernel', 'Custom CUDA kernel · measured on ' + k.hardware,
+          fmtx(k.vs_eager[0]) + '–' + fmtx(k.vs_eager[1]),
+          'RMSNorm kernel vs PyTorch eager',
+          'fp32, ' + k.shapes.length + ' shapes (' + k.shapes.join(', ') + '). Best ' + Math.round(k.kernel_gbps) + ' GB/s' +
+            (k.peak_gbps ? ' = ' + Math.round(100 * k.kernel_gbps / k.peak_gbps) + '% of the ' + k.peak_gbps + ' GB/s peak' : '') + '.' + rel +
+            ' Forward pass only; the backward is the analytic PyTorch gradient.',
+          k.compile_gbps ? [['torch eager GB/s', k.eager_gbps], ['torch.compile GB/s', k.compile_gbps], ['CUDA kernel GB/s', k.kernel_gbps]] : null);
       }
       if (e.equivalence) {
         var q = e.equivalence;

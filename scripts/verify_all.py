@@ -24,7 +24,7 @@ import torch
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path[:0] = [os.path.join(ROOT, "src"), ROOT]
 
-from distributed.verify_equivalence import check_equivalence  # noqa: E402
+from dgpt_dist.verify_equivalence import check_equivalence  # noqa: E402
 from envinfo import collect_environment  # noqa: E402
 
 

@@ -44,8 +44,17 @@ def init_distributed(strategy: str, device: str | None = None) -> DistCtx:
     return DistCtx(rank, local, world, f"cuda:{local}" if use_cuda else "cpu", strategy)
 
 
-def shutdown(ctx: DistCtx) -> None:
+def shutdown(ctx: DistCtx, clean: bool = True) -> None:
+    """Tear down the process group.
+
+    On a clean exit every rank first waits for the others: destroying the group while a peer is
+    still finishing its last collective can abort that peer ("terminate called without an
+    active exception"), which CI hit once on a 2-vCPU Linux runner (the same commit passed in
+    another run). After an error there is no barrier - a crashed peer would never arrive.
+    """
     if ctx.world > 1 and dist.is_initialized():
+        if clean:
+            dist.barrier()
         dist.destroy_process_group()
 
 

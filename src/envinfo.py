@@ -84,7 +84,9 @@ def collect_environment(device: str | None = None) -> dict:
         "ram_gb": _ram_gb(),
         "device": dev,
         "git_commit": _git("rev-parse", "--short", "HEAD"),
-        "git_dirty": bool(_git("status", "--porcelain")),
+        # tracked files only: result JSON / data files the run itself writes are untracked and must
+        # not make the fingerprint claim "+local changes" (seen on the first T4 run)
+        "git_dirty": bool(_git("status", "--porcelain", "--untracked-files=no")),
     }
     if dev.startswith("cuda") and torch.cuda.is_available():
         props = torch.cuda.get_device_properties(0)

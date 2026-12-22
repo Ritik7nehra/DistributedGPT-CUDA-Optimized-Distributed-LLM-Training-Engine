@@ -17,6 +17,7 @@ Methodology (the previous scripts had none of this):
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import os
 import socket
@@ -30,7 +31,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path[:0] = [os.path.join(ROOT, "src"), os.path.join(ROOT, "monitoring"), ROOT]
 
 from dgpt_kernels import ops  # noqa: E402
-from engine import train_step  # noqa: E402
+from engine import make_grad_scaler, resolve_amp_dtype, train_step  # noqa: E402
 from envinfo import collect_environment, pick_device, sync  # noqa: E402
 from model import GPT, CausalSelfAttention, GPTConfig  # noqa: E402
 
@@ -149,30 +150,53 @@ def suite_train(device, quick):
     peak = next((v for k, v in PEAK_TFLOPS.items() if k in env.get("gpu_name", "")), None)
     cuda = device.startswith("cuda")
     use_amp = cuda or device == "mps"
+    # The dtype train.py would really use on this hardware (fp16 on GPUs without native bf16).
+    amp_dtype, _ = resolve_amp_dtype(device.split(":")[0], torch.bfloat16)
+    amp_dtype = amp_dtype or torch.bfloat16
+    tag = "fp16" if amp_dtype == torch.float16 else "bf16"
     variants = [("manual attn + LayerNorm", dict(flash=False, norm="layernorm"), False),
                 ("SDPA + LayerNorm", dict(flash=True, norm="layernorm"), False),
                 ("SDPA + RMSNorm", dict(flash=True, norm="rmsnorm"), False)]
     if use_amp:
-        variants += [("SDPA + LayerNorm + bf16", dict(flash=True, norm="layernorm"), True),
-                     ("SDPA + RMSNorm + bf16" + (" (CUDA kernel)" if cuda else ""),
+        variants += [(f"SDPA + LayerNorm + {tag}", dict(flash=True, norm="layernorm"), True),
+                     (f"SDPA + RMSNorm + {tag}" + (" (CUDA kernel)" if cuda else ""),
                       dict(flash=True, norm="rmsnorm"), True)]
     rows = []
     for size in (["tiny"] if quick else (["tiny", "small"] if not cuda else ["small", "medium"])):
         B = 16 if device == "cpu" else 32
         for name, kw, amp in variants:
-            cfg = GPTConfig(vocab_size=96, dropout=0.0, **SIZES[size], **kw)
-            torch.manual_seed(0)
-            model = GPT(cfg).to(device)
-            opt = model.configure_optimizer(3e-4, 0.1)
-            x = torch.randint(0, 96, (B, cfg.block_size), device=device)
-            r = bench(lambda: train_step(model, opt, [(x, x)], 1.0, device, amp=amp),
-                      device, warmup=3, iters=3 if quick else 5, repeats=3)
-            tps = B * cfg.block_size / (r["median_ms"] / 1000)
-            mfu = tps * model.estimate_flops_per_token() / (peak * 1e12) if peak else None
-            rows.append([size, name, fmt(r["median_ms"], 1), fmt(tps, 0), fmt(mfu, 3) if mfu else "n/a"])
+            model = opt = x = None
+            try:
+                if cuda:
+                    torch.cuda.empty_cache()
+                    torch.cuda.reset_peak_memory_stats()
+                cfg = GPTConfig(vocab_size=96, dropout=0.0, **SIZES[size], **kw)
+                torch.manual_seed(0)
+                model = GPT(cfg).to(device)
+                opt = model.configure_optimizer(3e-4, 0.1)
+                x = torch.randint(0, 96, (B, cfg.block_size), device=device)
+                scaler = make_grad_scaler(device.split(":")[0], amp, amp_dtype)
+                r = bench(lambda: train_step(model, opt, [(x, x)], 1.0, device, amp=amp, amp_dtype=amp_dtype,
+                                             scaler=scaler),
+                          device, warmup=3, iters=3 if quick else 5, repeats=3)
+                tps = B * cfg.block_size / (r["median_ms"] / 1000)
+                mfu = tps * model.estimate_flops_per_token() / (peak * 1e12) if peak else None
+                peak_gb = torch.cuda.max_memory_allocated() / 2**30 if cuda else None
+                rows.append([size, name, fmt(r["median_ms"], 1), fmt(tps, 0), fmt(mfu, 3) if mfu else "n/a",
+                             fmt(peak_gb, 2) if peak_gb is not None else "n/a"])
+            except torch.OutOfMemoryError:
+                # An OOM is a result (this variant does not fit at this size), not a reason to drop
+                # every other row: the first T4 run lost the whole suite to one manual-attention OOM.
+                rows.append([size, name, "OOM", "OOM", "n/a", "OOM"])
+            finally:
+                model = opt = x = None
+                gc.collect()
+                if cuda:
+                    torch.cuda.empty_cache()
     return table(f"Training step throughput (batch {16 if device == 'cpu' else 32}, random tokens)",
-                 ["model", "variant", "step ms", "tokens/s", "MFU"], rows,
-                 "MFU only where the device's published peak is known (A100/H100/T4/L4).")
+                 ["model", "variant", "step ms", "tokens/s", "MFU", "peak GB"], rows,
+                 "MFU only where the device's published peak is known (A100/H100/T4/L4). OOM = did not fit in "
+                 "GPU memory. peak GB = torch.cuda.max_memory_allocated (CUDA only).")
 
 
 def suite_data(device, quick):

@@ -1,6 +1,6 @@
 import os,sys,torch
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0,ROOT); sys.path.insert(0,os.path.join(ROOT,"src"))
-from distributed.fsdp_train import enable_activation_checkpointing
+from dgpt_dist.fsdp_train import enable_activation_checkpointing
 from model import Block,GPT,GPTConfig
 
 def test_activation_checkpointing_forward_backward():

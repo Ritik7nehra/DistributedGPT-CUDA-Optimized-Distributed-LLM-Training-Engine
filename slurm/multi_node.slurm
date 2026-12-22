@@ -18,6 +18,6 @@ nodes=($(scontrol show hostnames "$SLURM_JOB_NODELIST"))
 head_node=${nodes[0]}
 head_ip=$(srun --nodes=1 --ntasks=1 -w "$head_node" hostname --ip-address)
 srun torchrun --nnodes="$SLURM_NNODES" --nproc_per_node=4 --rdzv_id="$SLURM_JOB_ID" \
-  --rdzv_backend=c10d --rdzv_endpoint="${head_ip}:29500" distributed/${STRATEGY}_train.py \
+  --rdzv_backend=c10d --rdzv_endpoint="${head_ip}:29500" dgpt_dist/${STRATEGY}_train.py \
   --data data/input.txt --config configs/distributed.yaml \
   --out-dir checkpoints_distributed/$SLURM_JOB_ID
