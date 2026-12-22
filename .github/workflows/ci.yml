@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: tests (py${{ matrix.python-version }}, CPU)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install (CPU PyTorch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+      - name: Tests (includes DDP + FSDP2 equivalence over Gloo)
+        run: python -m pytest tests -q
+      - name: Distributed equivalence, standalone
+        run: |
+          python distributed/verify_equivalence.py --strategy ddp --world 2 --accum 2
+          python distributed/verify_equivalence.py --strategy fsdp --world 2
+
+  lint:
+    name: lint (errors only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install ruff
+      # syntax errors, undefined names, invalid comparisons, broken f-strings
+      - run: ruff check --select E9,F63,F7,F82,F821 .
+
+  gpu:
+    # Runs only if you register a self-hosted runner labelled `gpu` and set the repository
+    # variable HAS_GPU_RUNNER=true. GitHub-hosted runners have no GPUs.
+    name: GPU verification (self-hosted)
+    if: ${{ vars.HAS_GPU_RUNNER == 'true' }}
+    runs-on: [self-hosted, gpu]
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/gpu_verify.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gpu-evidence
+          path: gpu_evidence_*.tgz

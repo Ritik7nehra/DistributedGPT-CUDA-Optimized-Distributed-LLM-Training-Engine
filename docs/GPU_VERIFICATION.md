@@ -1,0 +1,56 @@
+# Getting real GPU results
+
+Everything that does not need an NVIDIA GPU is already verified and recorded in
+[`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md). Four claims can only be verified on GPUs:
+
+| Claim | What proves it | Needs |
+|---|---|---|
+| Custom RMSNorm / vector-add kernels compile and are correct | `tests/test_cuda_kernels.py` (GPU tests) + `kernels` suite (error vs PyTorch) | 1 GPU + `nvcc` |
+| The "optimized" kernel is actually faster, and how close to bandwidth peak | `kernels` suite: ms and effective GB/s vs naive, eager, `torch.compile` | 1 GPU |
+| NCCL DDP / FSDP2 equal single-GPU training | `distributed/verify_equivalence.py --backend nccl` (run by `verify_all.py`) | 2+ GPUs |
+| FSDP saves memory; DDP scales | `memory` and `scaling` suites; torchrun runs write `summary.json` with `peak_gpu_mem_mb`, tokens/s, MFU | 2+ GPUs |
+
+One command produces all of it:
+
+```bash
+git clone https://github.com/Ritik7nehra/DistributedGPT-CUDA-Optimized-Distributed-LLM-Training-Engine.git
+cd DistributedGPT-CUDA-Optimized-Distributed-LLM-Training-Engine
+bash scripts/gpu_verify.sh
+```
+
+It writes `gpu_evidence_<gpu>-x<n>.tgz` (JSON results, regenerated `RESULTS.md`, run summaries).
+Copy the `benchmarks/results/*.json` files into your checkout, run `python benchmarks/report.py`,
+commit. A failing step is recorded, not hidden: a kernel that fails to compile shows up in the
+`kernels` suite as an error with the compiler message.
+
+## Where to run it
+
+**Kaggle (free, 2x T4 - enough for every claim above).** New notebook -> Settings -> Accelerator
+*GPU T4 x2*, Internet *On*, then:
+
+```python
+!git clone https://github.com/Ritik7nehra/DistributedGPT-CUDA-Optimized-Distributed-LLM-Training-Engine.git
+%cd DistributedGPT-CUDA-Optimized-Distributed-LLM-Training-Engine
+!bash scripts/gpu_verify.sh
+```
+
+Download `gpu_evidence_*.tgz` from the output panel.
+
+**Google Colab.** Runtime -> T4 GPU (single GPU: kernels, training, MFU; the 2-GPU rows are
+skipped and say so). Same three lines.
+
+**AWS / Lambda / any cloud.** `g4dn.xlarge` (1x T4) or `g5.12xlarge` (4x A10G) with a Deep
+Learning AMI (CUDA toolkit preinstalled); run the clone + script above. Stop the instance when
+finished - expect tens of minutes (not yet measured on a GPU).
+
+**University cluster.** `sbatch slurm/single_node.slurm` / `slurm/multi_node.slurm` for the
+training runs; run `scripts/gpu_verify.sh` inside an interactive allocation for the full battery.
+
+## Reading the numbers
+
+* **MFU** = achieved model FLOPs / published peak (A100 312, H100 989, T4 65, L4 121 TFLOPS dense).
+  Small models on big GPUs score low; that is expected, not a bug. Use `--peak-tflops` for other GPUs.
+* **GB/s** for the norm kernels is `(bytes read + written) / time`. Compare with the GPU's peak
+  memory bandwidth (T4 320 GB/s, A10G 600, A100 1555-2039). A memory-bound kernel at 70-85% of peak is good.
+* **Scaling efficiency** = tokens/s at N GPUs / (N x tokens/s at 1 GPU). Tiny models are
+  communication-bound; use `--sizes`/`configs/distributed.yaml` to see realistic efficiency.

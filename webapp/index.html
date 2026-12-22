@@ -44,10 +44,11 @@
       </article>
     </section>
     <section id="evidence" class="section evidence">
-      <div class="section-heading"><div><div class="eyebrow">REAL EVIDENCE</div><h2>What did we actually measure?</h2></div><p>This project does not pretend an unrun GPU benchmark happened. These cards reflect the repository's recorded benchmark status.</p></div>
+      <div class="section-heading"><div><div class="eyebrow">REAL EVIDENCE</div><h2>What did we actually measure?</h2></div><p>This project does not pretend an unrun GPU benchmark happened. The measured cards below are generated from the recorded result files (with the hardware named on each card); the locked ones still need a GPU.</p></div>
       <div class="metric-grid">
-        <article class="metric-card featured"><span class="metric-label">Precision experiment · measured</span><div class="big-number">1.34×</div><h3>BF16 CPU throughput uplift</h3><p>6,550 vs 4,906 tokens/sec on the recorded CPU benchmark. This is not a GPU claim.</p><div class="bars"><div><label>FP32 <b>4,906</b></label><i style="--w:75%"></i></div><div><label>BF16 <b>6,550</b></label><i style="--w:100%"></i></div></div></article>
-        <article class="metric-card"><span class="metric-label">Data loading · measured</span><div class="big-number">0 workers</div><h3>Faster for this tiny dataset</h3><p>Extra worker processes were slower because IPC overhead outweighed the tiny per-sample work.</p><div class="callout">A useful negative result: measure, don't assume.</div></article>
+        <article class="metric-card featured" id="ev-decode"><span class="metric-label">KV-cache decoding · measured</span><div class="big-number">…</div><h3>Loading recorded results</h3><p>These cards are generated from <code>benchmarks/results/*.json</code>. Serve this folder over HTTP (<code>python -m http.server 3000 --directory webapp</code>) so the browser can read <code>evidence.json</code>.</p></article>
+        <article class="metric-card" id="ev-equiv"><span class="metric-label">Distributed correctness · measured</span><div class="big-number">…</div><h3>Loading recorded results</h3><p>DDP and FSDP2 versus a single process.</p></article>
+        <article class="metric-card" id="ev-precision"><span class="metric-label">Mixed precision · measured</span><div class="big-number">…</div><h3>Loading recorded results</h3><p>bf16 autocast by device.</p></article>
         <article class="metric-card locked"><span class="metric-label">CUDA kernel · awaiting GPU</span><div class="lock">GPU</div><h3>PyTorch vs custom CUDA</h3><p>The kernels are implemented, but a real NVIDIA GPU + nvcc is required for meaningful latency results.</p><button class="ghost" data-modal="gpu">How to unlock this result</button></article>
         <article class="metric-card locked"><span class="metric-label">Distributed scaling · awaiting GPUs</span><div class="lock">1 → 2 → 4 → 8</div><h3>NCCL scaling curve</h3><p>CPU/Gloo plumbing is verified. The portfolio-grade result is the real multi-GPU NCCL throughput curve.</p><button class="ghost" data-modal="scale">How to benchmark it</button></article>
         <article class="metric-card locked"><span class="metric-label">FSDP · awaiting GPUs</span><div class="lock">MEM</div><h3>DDP vs FSDP memory</h3><p>FSDP is implemented; the honest output is still pending a multi-GPU memory benchmark.</p><button class="ghost" data-modal="fsdp">What to measure</button></article>
@@ -76,5 +77,6 @@
   <dialog id="infoModal"><button class="close" aria-label="Close">×</button><h3 id="modalTitle"></h3><div id="modalBody"></div></dialog>
   <dialog id="settingsModal"><button class="close" aria-label="Close">×</button><h3>Inference API settings</h3><label class="field">API base URL<input id="apiBase" value="http://localhost:8000" /></label><p class="muted">Start the backend with <code>CHECKPOINT=checkpoints/ckpt.pt uvicorn inference.api:app --port 8000</code>.</p><button id="saveApi" class="button primary">Save & check</button></dialog>
   <script src="app.js"></script>
+  <script src="evidence.js"></script>
 </body>
 </html>

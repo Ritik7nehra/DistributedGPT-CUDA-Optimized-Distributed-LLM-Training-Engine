@@ -1,4 +1,4 @@
-torch>=2.3
+torch>=2.6            # FSDP2 (fully_shard) is a public API from 2.6
 numpy>=1.26
 pyyaml>=6.0
 tqdm>=4.66
@@ -7,4 +7,5 @@ uvicorn>=0.29
 pydantic>=2.6
 pytest>=8.0
 httpx>=0.27
+ninja>=1.11           # JIT-builds the CUDA extension (torch.utils.cpp_extension)
 # Optional: wandb>=0.16
