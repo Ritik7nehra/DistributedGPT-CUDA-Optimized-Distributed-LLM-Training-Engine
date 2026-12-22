@@ -1,0 +1,81 @@
+{
+  "label": "tesla-t4-x1",
+  "timestamp": "2026-12-22T08:29:50+0000",
+  "environment": {
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "python": "3.13.18",
+    "torch": "2.14.1+cu130",
+    "cpu_model": "Intel(R) Xeon(R) CPU @ 2.00GHz",
+    "cpu_count": 2,
+    "ram_gb": 12.7,
+    "device": "cuda",
+    "git_commit": "5aebe52",
+    "git_dirty": true,
+    "gpu_name": "Tesla T4",
+    "gpu_count": 1,
+    "gpu_mem_gb": 14.6,
+    "cuda": "13.0",
+    "cudnn": 92400,
+    "nccl": "2.30.7"
+  },
+  "study": {
+    "steps": 1500,
+    "seeds": [
+      1,
+      2,
+      3
+    ],
+    "config": "configs/tiny.yaml",
+    "device": "cuda",
+    "corpus_sha256": "3efc0c329cae10bc2d08083404fb1f8355d1d46c901f655696e5164bbecbb8ce",
+    "corpus_chars": 2000000,
+    "baselines": {
+      "unigram_nats": 3.206470873724618,
+      "bigram_nats": 2.503687566950253,
+      "uniform_nats": 4.564348191467836
+    },
+    "variants": {
+      "baseline (LayerNorm, SDPA attention)": {
+        "val_loss": [
+          2.1677989959716797,
+          2.16237735748291,
+          2.157141923904419
+        ],
+        "mean": 2.1624394257863364,
+        "std": 0.004350952816523061,
+        "bits_per_char_mean": 3.119740635804725
+      },
+      "manual attention (should match baseline)": {
+        "val_loss": [
+          2.1678740978240967,
+          2.1623687744140625,
+          2.157165288925171
+        ],
+        "mean": 2.1624693870544434,
+        "std": 0.004372431755593318,
+        "bits_per_char_mean": 3.119783860777642
+      },
+      "RMSNorm": {
+        "val_loss": [
+          2.168964385986328,
+          2.165748357772827,
+          2.1613929271698
+        ],
+        "mean": 2.1653685569763184,
+        "std": 0.0031026798778225726,
+        "bits_per_char_mean": 3.1239664788466253
+      },
+      "tied embeddings": {
+        "val_loss": [
+          2.203258991241455,
+          2.205307960510254,
+          2.2118184566497803
+        ],
+        "mean": 2.2067951361338296,
+        "std": 0.00364918991198481,
+        "bits_per_char_mean": 3.183732399158161
+      }
+    }
+  }
+}

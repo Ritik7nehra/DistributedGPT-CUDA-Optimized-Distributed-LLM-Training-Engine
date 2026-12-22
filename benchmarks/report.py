@@ -12,6 +12,7 @@ import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS = os.path.join(HERE, "results")
+PEAK_GBPS = {"T4": 320.0}  # published memory bandwidth; only add a GPU once its datasheet value is checked
 
 
 def md_table(columns, rows):
@@ -40,19 +41,70 @@ def load(pattern):
     return [json.load(open(p)) for p in sorted(glob.glob(os.path.join(RESULTS, pattern)))]
 
 
+def amp_label(run):
+    """Autocast dtype a recorded training run really used.
+
+    Runs recorded before ``amp_dtype_used`` existed (the first T4 run) always autocast to the
+    configured dtype on CUDA, so reading the config gives the truth rather than a guess.
+    """
+    if "amp_dtype_used" in run:
+        return run["amp_dtype_used"] or "fp32"
+    cfg = run.get("config", {}).get("train", {})
+    if cfg.get("amp") and (run["environment"].get("device") or "").startswith(("cuda", "mps")):
+        return {"bfloat16": "bf16", "float16": "fp16"}.get(cfg.get("amp_dtype"), cfg.get("amp_dtype"))
+    return "fp32"
+
+
+def kernel_summary(r):
+    """Ranges over every recorded RMSNorm shape: kernel vs torch eager and vs torch.compile."""
+    k = r["suites"].get("kernels")
+    if not k or k["status"] != "ok":
+        return None
+    opt_name = "CUDA optimized (block/row, smem reduce)"
+    by = {(x[0], x[1]): x for x in k["rows"]}
+    shapes = [s for s in dict.fromkeys(x[0] for x in k["rows"]) if (s, opt_name) in by]
+    if not shapes:
+        return None
+    vs_eager, vs_compile = [], []
+    for s in shapes:
+        o, e, c = by[(s, opt_name)], by.get((s, "torch eager (reference)")), by.get((s, "torch.compile"))
+        if e:
+            vs_eager.append(e[2] / o[2])
+        if c:
+            vs_compile.append(c[2] / o[2])
+    gb = lambda impl: max((x[3] for x in k["rows"] if x[1] == impl and x[0] in shapes), default=None)  # noqa: E731
+    peak = next((v for key, v in PEAK_GBPS.items() if key in r["environment"].get("gpu_name", "")), None)
+    return {"shapes": shapes,
+            "vs_eager": (min(vs_eager), max(vs_eager)) if vs_eager else None,
+            "vs_compile": (min(vs_compile), max(vs_compile)) if vs_compile else None,
+            "kernel_gbps": gb(opt_name), "eager_gbps": gb("torch eager (reference)"),
+            "compile_gbps": gb("torch.compile"), "peak_gbps": peak,
+            "max_err": max(float(by[(s, opt_name)][4]) for s in shapes)}
+
+
 def build_evidence(perf, verif):
     """Small JSON for the web app: a pure function of the recorded results."""
     ev = {}
     name = lambda r: hw(r["environment"])  # noqa: E731
-    for r in perf:  # decode: fixed, non-cherry-picked representative row (small, batch 1, 192 tokens)
+    # decode: the same fixed, non-cherry-picked row (small, batch 1, 192 tokens) for EVERY recorded
+    # device, so the card shows where KV caching helps and where it does not (it does not on a T4).
+    decode_rows = []
+    for r in perf:
         d = r["suites"].get("decode")
         if d and d["status"] == "ok" and not r["environment"]["device"].startswith("mps"):
             rows = [x for x in d["rows"] if x[-1] == "yes"]
             row = next((x for x in rows if x[0] == "small" and x[1] == 1 and x[2] == 192), rows[-1] if rows else None)
             if row:
-                ev["decode"] = {"hardware": f"{name(r)} ({r['environment']['device']})", "model": row[0], "batch": row[1],
-                                "new_tokens": row[2], "no_cache_tps": row[3], "cache_tps": row[4], "speedup": row[5]}
-                break
+                decode_rows.append({"hardware": f"{name(r)} ({r['environment']['device']})", "model": row[0],
+                                    "batch": row[1], "new_tokens": row[2], "no_cache_tps": row[3],
+                                    "cache_tps": row[4], "speedup": row[5]})
+    if decode_rows:
+        ev["decode"] = dict(decode_rows[0], others=decode_rows[1:])
+    for r in perf:  # custom CUDA kernel across every recorded rmsnorm shape
+        ks = kernel_summary(r)
+        if ks:
+            ev["kernel"] = dict(ks, hardware=name(r))
+            break
     if verif:
         v = verif[0]
         eq = v["equivalence"]
@@ -69,14 +121,18 @@ def build_evidence(perf, verif):
     for r in perf:
         t = r["suites"].get("train")
         if t and t["status"] == "ok" and r["environment"]["device"] != "cpu":
-            tps = {(row[0], row[1]): row[3] for row in t["rows"]}
-            a, b = tps.get(("small", "SDPA + LayerNorm")), tps.get(("small", "SDPA + LayerNorm + bf16"))
+            tps = {(row[0], row[1]): row[3] for row in t["rows"] if isinstance(row[3], (int, float))}
+            a = tps.get(("small", "SDPA + LayerNorm"))
+            amp_name, b = next(((n, v) for (sz, n), v in tps.items()
+                                if sz == "small" and n.startswith("SDPA + LayerNorm + ")), (None, None))
             if a and b:
+                tag = amp_name.rsplit(" ", 1)[-1]
                 text = f"small model, tokens/sec on {name(r)}."
                 if cpu_ratio:
                     text += f" The same autocast on the CPU is {cpu_ratio:.0f}x slower, so AMP is enabled only on CUDA/MPS."
-                ev["precision"] = {"headline": f"{b / a:.1f}×", "title": "bf16 training speedup on " + ("the Apple GPU (MPS)" if r["environment"]["device"] == "mps" else "the GPU"),
-                                   "text": text, "bars": [["fp32", a], ["bf16", b]]}
+                ev["precision"] = {"headline": f"{b / a:.1f}×",
+                                   "title": f"{tag} training speedup on " + ("the Apple GPU (MPS)" if r["environment"]["device"] == "mps" else "the GPU"),
+                                   "text": text, "bars": [["fp32", a], [tag, b]]}
                 break
     if "precision" not in ev and cpu_ratio:
         ev["precision"] = {"headline": f"{cpu_ratio:.0f}× slower", "title": "bf16 autocast on this CPU",
@@ -84,7 +140,7 @@ def build_evidence(perf, verif):
     return ev
 
 
-def build_headline(perf, verif, studies):
+def build_headline(perf, verif, studies, runs=()):
     """The short results table embedded in README.md (all values looked up, none typed)."""
     name = lambda r: hw(r["environment"])  # noqa: E731
     rows = []
@@ -105,14 +161,15 @@ def build_headline(perf, verif, studies):
                          f"({base['bits_per_char_mean']:.2f} bits/char, {len(s_['seeds'])} seeds, {s_['steps']} steps) vs "
                          f"unigram {b['unigram_nats']:.2f} and bigram {b['bigram_nats']:.2f}"])
         break
-    for r in perf:
+    for r in perf:  # decode speedup per device: it is a CPU win and, on a small GPU, mostly not
         dec = r["suites"].get("decode")
-        if dec and dec["status"] == "ok" and r["environment"]["device"] == "cpu":
+        if dec and dec["status"] == "ok" and r["environment"]["device"] in ("cpu", "cuda"):
             ok = [x for x in dec["rows"] if x[-1] == "yes"]
             lo, hi = min(x[5] for x in ok), max(x[5] for x in ok)
-            rows.append(["KV-cache decoding", f"**{lo:.1f}x - {hi:.1f}x** faster than recomputing, output identical in "
-                                              f"{len(ok)}/{len(dec['rows'])} configurations ({name(r)}, CPU)"])
-            break
+            kind = "CPU" if r["environment"]["device"] == "cpu" else "GPU"
+            note = "" if lo >= 1 else " - **slower than recomputing in some configurations** (see the decode table in RESULTS.md)"
+            rows.append([f"KV-cache decoding ({kind})", f"**{lo:.2f}x - {hi:.1f}x** vs recomputing, output identical in "
+                                                        f"{len(ok)}/{len(dec['rows'])} configurations ({name(r)}){note}"])
     for r in perf:
         att = r["suites"].get("attention")
         if att and att["status"] == "ok":
@@ -122,23 +179,59 @@ def build_headline(perf, verif, studies):
     for r in perf:
         t = r["suites"].get("train")
         if t and t["status"] == "ok":
-            big = [x for x in t["rows"] if x[1] == "SDPA + LayerNorm"][-1]
-            rows.append([f"Training throughput ({r['environment']['device']})",
-                         f"{big[3]:,.0f} tokens/s ({big[0]} model, {name(r)})"])
+            sdpa = [x for x in t["rows"] if x[1] == "SDPA + LayerNorm" and isinstance(x[3], (int, float))]
+            if sdpa:
+                big = sdpa[-1]
+                rows.append([f"Training throughput ({r['environment']['device']})",
+                             f"{big[3]:,.0f} tokens/s ({big[0]} model, {name(r)})"])
         p = r["suites"].get("precision")
         if p and p["status"] == "ok":
             ms = {x[0]: x[1] for x in p["rows"] if isinstance(x[1], (int, float))}
             if "fp32" in ms and "bf16 autocast" in ms:
                 ratio = ms["fp32"] / ms["bf16 autocast"]
-                rows.append([f"bf16 autocast matmul ({r['environment']['device']})",
-                             f"{ratio:.1f}x faster" if ratio >= 1 else f"{1 / ratio:.0f}x **slower** (so AMP is off on CPU)"])
-    env = (verif or perf)[0]["environment"] if (verif or perf) else None
-    head = f"Measured on **{name((verif or perf)[0])}**, PyTorch {env['torch']}, commit `{env.get('git_commit')}`." if env else ""
+                dev = r["environment"]["device"]
+                if ratio >= 1:
+                    text = f"{ratio:.1f}x faster than fp32"
+                elif dev == "cuda":
+                    text = f"{1 / ratio:.1f}x **slower** than fp32 (this GPU has no native bf16)"
+                    if "fp16 autocast" in ms:
+                        text += f"; fp16 autocast is {ms['fp32'] / ms['fp16 autocast']:.1f}x faster, which train.py now selects"
+                else:
+                    text = f"{1 / ratio:.0f}x **slower** (so AMP is off on CPU)"
+                rows.append([f"bf16 autocast matmul ({dev})", text])
+    for r in perf:
+        ks = kernel_summary(r)
+        if ks:
+            text = (f"**{ks['vs_eager'][0]:.1f}x - {ks['vs_eager'][1]:.1f}x** faster than PyTorch eager across "
+                    f"{len(ks['shapes'])} shapes (best {ks['kernel_gbps']:.0f} GB/s"
+                    + (f" = {100 * ks['kernel_gbps'] / ks['peak_gbps']:.0f}% of the {ks['peak_gbps']:.0f} GB/s peak"
+                       if ks["peak_gbps"] else "")
+                    + f", fp32, max |err| {ks['max_err']:.0e}, {name(r)})")
+            if ks["vs_compile"]:
+                text += (f"; **{ks['vs_compile'][0]:.2f}x - {ks['vs_compile'][1]:.2f}x** vs `torch.compile` "
+                         f"(>1 = kernel faster)")
+            rows.append(["Custom CUDA RMSNorm kernel", text + "; forward pass only"])
+    for run in runs:
+        env = run["environment"]
+        if run.get("tokens_per_sec"):
+            mfu = f", MFU {run['mfu'] * 100:.1f}%" if run.get("mfu") else ""
+            rows.append([f"Single-GPU training run ({env.get('device')})",
+                         f"{run['tokens_per_sec']:,.0f} tokens/s{mfu}, {run['params'] / 1e6:.1f}M params, {run['steps']} steps, "
+                         f"val loss {run['final_val_loss']:.3f} ({amp_label(run)} autocast, "
+                         f"{name({'environment': env})})"])
+    envs = {}
+    for r in list(verif) + list(perf):
+        envs.setdefault(hw(r["environment"]), r["environment"])
+    head = ("Recorded on: " + "; ".join(f"**{h}** (PyTorch {e['torch']}, commit `{e.get('git_commit')}`)"
+                                        for h, e in envs.items()) +
+            ". Each row names the hardware it was measured on; full tables are in "
+            "[`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).") if envs else ""
     return head + "\n\n" + md_table(["Area", "Result"], rows) if rows else ""
 
 
 def main() -> None:
     verif, studies, perf = load("verification-*.json"), load("study-*.json"), load("*.json")
+    runs = load("train-*.json")  # summary.json of full src/train.py runs
     perf = [r for r in perf if "suites" in r]
     has_cuda = any((r["environment"].get("device") or "").startswith("cuda") and r["environment"].get("gpu_name")
                    for r in perf)
@@ -192,6 +285,24 @@ def main() -> None:
     if not perf:
         L += ["_Run `python benchmarks/run_all.py`._", ""]
 
+    L += ["## 4. Full training runs", ""]
+    for run in runs:
+        env = run["environment"]
+        dt = amp_label(run)
+        note = f" Note: {run['precision_note']}." if run.get("precision_note") else ""
+        mfu = f"{run['mfu'] * 100:.1f}%" if run.get("mfu") else "n/a"
+        mem = f"{run['peak_gpu_mem_mb']:,.0f} MB" if run.get("peak_gpu_mem_mb") else "n/a"
+        L += [f"**{run['strategy']} x{run['world_size']}** - {env_line(env)}", "",
+              md_table(["params", "steps", "tokens/step", "autocast", "tokens/s", "MFU", "peak GPU mem",
+                        "final val loss", "bits/char"],
+                       [[f"{run['params']:,}", run["steps"], f"{run['tokens_per_step']:,}", dt,
+                         f"{run['tokens_per_sec']:,.0f}" if run.get("tokens_per_sec") else "n/a", mfu, mem,
+                         f"{run['final_val_loss']:.4f}", f"{run['val_bits_per_char']:.3f}"]]), "",
+              f"_Corpus sha256 `{run['corpus']['sha256'][:16]}...`; MFU uses the GPU's published peak "
+              f"({'fp16 tensor-core' if env.get('gpu_name') else 'n/a'}).{note}_", ""]
+    if not runs:
+        L += ["_Run `python src/train.py ...` and copy its `summary.json` to `benchmarks/results/train-<label>.json`._", ""]
+
     evidence = build_evidence(perf, verif)
     with open(os.path.join(HERE, "..", "webapp", "evidence.json"), "w", encoding="utf-8") as f:
         json.dump(evidence, f, indent=2)
@@ -200,7 +311,7 @@ def main() -> None:
     text = open(readme, encoding="utf-8").read()
     a, b = "<!-- RESULTS:START -->", "<!-- RESULTS:END -->"
     if a in text and b in text:
-        head = build_headline(perf, verif, studies)
+        head = build_headline(perf, verif, studies, runs)
         new = text[: text.index(a) + len(a)] + "\n" + head + "\n" + text[text.index(b):]
         open(readme, "w", encoding="utf-8").write(new)
 

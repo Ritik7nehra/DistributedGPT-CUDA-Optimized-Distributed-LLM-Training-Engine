@@ -5,7 +5,7 @@ import copy
 import pytest
 import torch
 
-from distributed.verify_equivalence import check_equivalence
+from dgpt_dist.verify_equivalence import check_equivalence
 from engine import autocast_context, evaluate, make_grad_scaler, train_step
 from model import GPT, GPTConfig
 
@@ -87,3 +87,30 @@ def test_ddp_matches_single_process(world, accum):
 def test_fsdp_matches_single_process(accum):
     r = check_equivalence(world=2, accum=accum, strategy="fsdp", backend="gloo")
     assert r["passed"], r
+
+
+# --- precision choice per GPU (first T4 run: bf16 was 1.8x slower than fp32, fp16 was 5x faster) ---
+@pytest.mark.parametrize("native, strategy, want_dtype, want_note", [
+    (True, "single", torch.bfloat16, False),    # Ampere+: bf16 stays
+    (False, "single", torch.float16, True),     # T4: fp16 + loss scaling
+    (False, "ddp", torch.float16, True),
+    (False, "fsdp", None, True),                # fp16 + sharded grad scaling unverified -> fp32
+])
+def test_resolve_amp_dtype_on_cuda(monkeypatch, native, strategy, want_dtype, want_note):
+    import engine
+
+    monkeypatch.setattr(engine, "cuda_bf16_native", lambda: native)
+    dtype, note = engine.resolve_amp_dtype("cuda", torch.bfloat16, strategy)
+    assert dtype == want_dtype
+    assert bool(note) == want_note
+
+
+def test_resolve_amp_dtype_leaves_other_devices_and_explicit_fp16_alone(monkeypatch):
+    import engine
+
+    monkeypatch.setattr(engine, "cuda_bf16_native", lambda: False)
+    assert engine.resolve_amp_dtype("mps", torch.bfloat16) == (torch.bfloat16, None)
+    assert engine.resolve_amp_dtype("cpu", torch.bfloat16) == (torch.bfloat16, None)
+    assert engine.resolve_amp_dtype("cuda", torch.float16) == (torch.float16, None)
+    # fp16 on CUDA is the case that needs a GradScaler; bf16 is not
+    assert engine.make_grad_scaler("cuda", True, torch.bfloat16) is None

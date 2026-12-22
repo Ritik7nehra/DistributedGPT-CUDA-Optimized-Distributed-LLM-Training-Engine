@@ -6,7 +6,39 @@
     "new_tokens": 192,
     "no_cache_tps": 300.0,
     "cache_tps": 1460.0,
-    "speedup": 4.86
+    "speedup": 4.86,
+    "others": [
+      {
+        "hardware": "Tesla T4 (cuda)",
+        "model": "small",
+        "batch": 1,
+        "new_tokens": 192,
+        "no_cache_tps": 347.0,
+        "cache_tps": 234.0,
+        "speedup": 0.67
+      }
+    ]
+  },
+  "kernel": {
+    "shapes": [
+      "4096x1024",
+      "16384x1024",
+      "4096x4096"
+    ],
+    "vs_eager": [
+      2.886111521964206,
+      3.708744710860367
+    ],
+    "vs_compile": [
+      0.8127495932554355,
+      1.0643918547055586
+    ],
+    "kernel_gbps": 246.0,
+    "eager_gbps": 69.0,
+    "compile_gbps": 244.0,
+    "peak_gbps": 320.0,
+    "max_err": 1.4e-06,
+    "hardware": "Tesla T4"
   },
   "equivalence": {
     "hardware": "Apple M6 (MPS GPU)",

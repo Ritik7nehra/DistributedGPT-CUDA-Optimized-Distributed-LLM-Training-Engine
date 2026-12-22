@@ -10,8 +10,8 @@ Highlights
 * exact resume for single/DDP-rank0 (``--resume``): weights, optimizer, step and RNG state
 * every run writes ``summary.json`` (config, environment, loss, bits/char, tokens/s, MFU, memory)
 
-``python src/train.py ...`` runs single-process; ``torchrun ... distributed/ddp_train.py`` and
-``distributed/fsdp_train.py`` call the same ``train()`` with ``strategy="ddp" | "fsdp"``.
+``python src/train.py ...`` runs single-process; ``torchrun ... dgpt_dist/ddp_train.py`` and
+``dgpt_dist/fsdp_train.py`` call the same ``train()`` with ``strategy="ddp" | "fsdp"``.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ for _p in (os.path.join(ROOT, "monitoring"), ROOT):
 
 from checkpoint_utils import load_checkpoint, save_checkpoint  # noqa: E402
 from dataset import load_dataset  # noqa: E402
-from engine import amp_supported, evaluate, make_grad_scaler, train_step  # noqa: E402
+from engine import amp_supported, evaluate, make_grad_scaler, resolve_amp_dtype, train_step  # noqa: E402
 from envinfo import collect_environment, file_sha256, sync  # noqa: E402
 from metrics_logger import MetricsLogger  # noqa: E402
 from model import GPT, GPTConfig  # noqa: E402
@@ -164,8 +164,12 @@ def _train(cfg, data_path, out_dir, ctx, seed, resume, compile_model, peak_tflop
     model_cfg = GPTConfig(vocab_size=tokenizer.vocab_size, **cfg["model"])
     raw = GPT(model_cfg).to(device)
 
-    amp_dtype = getattr(torch, tcfg["amp_dtype"])
-    amp = bool(tcfg["amp"]) and amp_supported(device.split(":")[0], amp_dtype)
+    dev_type = device.split(":")[0]
+    amp_dtype, amp_note = resolve_amp_dtype(dev_type, getattr(torch, tcfg["amp_dtype"]), ctx.strategy)
+    amp = bool(tcfg["amp"]) and amp_dtype is not None and amp_supported(dev_type, amp_dtype)
+    if amp_note and tcfg["amp"]:
+        say(f"precision: {amp_note}")
+    amp_dtype = amp_dtype or torch.bfloat16  # placeholder; unused when amp is off
     B, T, accum = tcfg["batch_size"], model_cfg.block_size, tcfg["grad_accum_steps"]
     tokens_per_step = B * T * accum * ctx.world  # global
 
@@ -180,7 +184,7 @@ def _train(cfg, data_path, out_dir, ctx, seed, resume, compile_model, peak_tflop
     if ctx.strategy == "fsdp":
         if activation_checkpointing:
             enable_activation_checkpointing(raw)
-        model = wrap_fsdp(raw, ctx, bf16=amp and device.startswith("cuda"))
+        model = wrap_fsdp(raw, ctx, bf16=amp and device.startswith("cuda") and amp_dtype == torch.bfloat16)
         optimizer = raw.configure_optimizer(tcfg["learning_rate"], tcfg["weight_decay"])
     elif ctx.strategy == "ddp":
         model = wrap_ddp(raw, ctx)
@@ -278,6 +282,8 @@ def _train(cfg, data_path, out_dir, ctx, seed, resume, compile_model, peak_tflop
                    "bytes": os.path.getsize(data_path), "vocab_size": tokenizer.vocab_size},
         "params": raw.num_params(),
         "tokens_per_step": tokens_per_step,
+        "amp_dtype_used": str(amp_dtype).replace("torch.", "") if amp else None,
+        "precision_note": amp_note,
         "steps": end_step - start,
         "wall_seconds": wall,
         "tokens_per_sec": tps,

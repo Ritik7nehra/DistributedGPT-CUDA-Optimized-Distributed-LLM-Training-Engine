@@ -4,7 +4,7 @@ Useful on macOS (where torchrun's c10d rendezvous can hang), in CI and in tests.
 same environment variables torchrun would (RANK, WORLD_SIZE, MASTER_ADDR/PORT) and calls
 ``train.train`` in every process; with CUDA it uses NCCL, otherwise Gloo.
 
-    python distributed/launch_local.py --nproc 2 --strategy ddp --data data/input.txt \
+    python dgpt_dist/launch_local.py --nproc 2 --strategy ddp --data data/input.txt \
         --config configs/tiny.yaml --max-steps 200
 """
 

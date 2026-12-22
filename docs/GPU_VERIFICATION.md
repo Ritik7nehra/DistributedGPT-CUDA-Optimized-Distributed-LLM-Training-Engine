@@ -7,7 +7,7 @@ Everything that does not need an NVIDIA GPU is already verified and recorded in
 |---|---|---|
 | Custom RMSNorm / vector-add kernels compile and are correct | `tests/test_cuda_kernels.py` (GPU tests) + `kernels` suite (error vs PyTorch) | 1 GPU + `nvcc` |
 | The "optimized" kernel is actually faster, and how close to bandwidth peak | `kernels` suite: ms and effective GB/s vs naive, eager, `torch.compile` | 1 GPU |
-| NCCL DDP / FSDP2 equal single-GPU training | `distributed/verify_equivalence.py --backend nccl` (run by `verify_all.py`) | 2+ GPUs |
+| NCCL DDP / FSDP2 equal single-GPU training | `dgpt_dist/verify_equivalence.py --backend nccl` (run by `verify_all.py`) | 2+ GPUs |
 | FSDP saves memory; DDP scales | `memory` and `scaling` suites; torchrun runs write `summary.json` with `peak_gpu_mem_mb`, tokens/s, MFU | 2+ GPUs |
 
 One command produces all of it:

@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from checkpoint_utils import load_for_inference
-from distributed.launch_local import spawn_train
+from dgpt_dist.launch_local import spawn_train
 from train import get_lr, load_config, train
 
 

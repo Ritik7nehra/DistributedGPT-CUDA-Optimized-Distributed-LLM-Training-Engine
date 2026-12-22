@@ -58,10 +58,10 @@ step "single-GPU training (gpt_small, MFU)"   ${PY} src/train.py --data data/inp
                                                 --max-steps 1000 --out-dir "${OUT}/single"
 
 if [ "${NGPU}" -ge 2 ]; then
-  step "torchrun DDP x${NGPU}"  torchrun --standalone --nproc_per_node="${NGPU}" distributed/ddp_train.py \
+  step "torchrun DDP x${NGPU}"  torchrun --standalone --nproc_per_node="${NGPU}" dgpt_dist/ddp_train.py \
                                   --data data/input.txt --config configs/distributed.yaml --max-steps 300 --out-dir "${OUT}/ddp"
   step "torchrun FSDP x${NGPU} (+activation checkpointing)" torchrun --standalone --nproc_per_node="${NGPU}" \
-                                  distributed/fsdp_train.py --data data/input.txt --config configs/distributed.yaml \
+                                  dgpt_dist/fsdp_train.py --data data/input.txt --config configs/distributed.yaml \
                                   --max-steps 300 --activation-checkpointing --out-dir "${OUT}/fsdp"
 else
   echo "Only 1 GPU: skipping torchrun DDP/FSDP runs (needs >= 2)."

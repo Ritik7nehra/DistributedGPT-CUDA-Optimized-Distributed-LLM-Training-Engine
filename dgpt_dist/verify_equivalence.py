@@ -10,9 +10,9 @@ using SGD so the update is linear in the gradient, then compare every parameter.
 gradient synchronisation, loss scaling, gradient accumulation or sharding shows up as a
 difference far above float32 round-off.
 
-    python distributed/verify_equivalence.py --world 2 --accum 2            # CPU / Gloo
-    python distributed/verify_equivalence.py --world 2 --backend nccl       # needs >= 2 GPUs
-    python distributed/verify_equivalence.py --strategy fsdp --world 2
+    python dgpt_dist/verify_equivalence.py --world 2 --accum 2            # CPU / Gloo
+    python dgpt_dist/verify_equivalence.py --world 2 --backend nccl       # needs >= 2 GPUs
+    python dgpt_dist/verify_equivalence.py --strategy fsdp --world 2
 
 Exit status is non-zero on failure; ``--json`` writes the numbers for benchmarks/results/.
 """
