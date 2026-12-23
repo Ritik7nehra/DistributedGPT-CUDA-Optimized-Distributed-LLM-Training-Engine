@@ -15,11 +15,10 @@ import os
 import socket
 import sys
 
-import torch.multiprocessing as mp
-
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path[:0] = [os.path.join(ROOT, "src"), ROOT]
 
+from parallel import spawn_workers, worker_scope  # noqa: E402
 from train import add_common_args, config_from_args, train  # noqa: E402
 
 
@@ -29,15 +28,20 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def _worker(rank, world, port, kwargs):
+def _worker(rank, world, port, kwargs, done_dir):
     os.environ.update(MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port), RANK=str(rank),
                       LOCAL_RANK=str(rank), WORLD_SIZE=str(world))
-    train(**kwargs)
+    with worker_scope(rank, world, done_dir):
+        train(**kwargs, teardown=False)  # worker_scope orders the teardown and leaves the process
 
 
-def spawn_train(world: int, **train_kwargs) -> None:
-    """Launch ``train(**train_kwargs)`` in ``world`` processes and wait for them."""
-    mp.spawn(_worker, args=(world, _free_port(), train_kwargs), nprocs=world, join=True)
+def spawn_train(world: int, **train_kwargs) -> str | None:
+    """Launch ``train(**train_kwargs)`` in ``world`` processes and wait for them.
+
+    Returns None, or a note when a rank aborted during process-group teardown after every rank
+    had finished and saved its work (see ``parallel.spawn_workers``); real failures raise.
+    """
+    return spawn_workers(_worker, (world, _free_port(), train_kwargs), nprocs=world)
 
 
 def main() -> None:

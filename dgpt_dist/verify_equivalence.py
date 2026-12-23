@@ -28,14 +28,13 @@ import tempfile
 
 import torch
 import torch.distributed as dist
-import torch.multiprocessing as mp
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path[:0] = [os.path.join(ROOT, "src"), ROOT]
 
 from engine import train_step  # noqa: E402
 from model import GPT, GPTConfig  # noqa: E402
-from parallel import DistCtx, fsdp_full_state_dict, wrap_ddp, wrap_fsdp  # noqa: E402
+from parallel import DistCtx, fsdp_full_state_dict, spawn_workers, worker_scope, wrap_ddp, wrap_fsdp  # noqa: E402
 
 CFG = dict(vocab_size=64, block_size=16, n_layer=2, n_head=2, n_embd=32, dropout=0.0)
 GLOBAL_BATCH, STEPS, LR = 8, 4, 0.05
@@ -68,28 +67,27 @@ def run_reference(device: str = "cpu") -> dict:
     return {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
 
 
-def _worker(rank, world, port, accum, strategy, backend, out_path):
+def _worker(rank, world, port, accum, strategy, backend, out_path, done_dir):
     os.environ.update(MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port), RANK=str(rank), WORLD_SIZE=str(world))
-    cuda = backend == "nccl"
-    if cuda:
-        torch.cuda.set_device(rank)
-    dist.init_process_group(backend, rank=rank, world_size=world)
-    device = f"cuda:{rank}" if cuda else "cpu"
-    ctx = DistCtx(rank, rank, world, device, strategy)
-    raw = _fresh_model(device)
-    model = wrap_ddp(raw, ctx) if strategy == "ddp" else wrap_fsdp(raw, ctx, bf16=False)
-    opt = torch.optim.SGD(model.parameters(), lr=LR)
-    x, y = _data(STEPS)
-    per_rank = GLOBAL_BATCH // world
-    for s in range(STEPS):
-        xs = x[s, rank * per_rank : (rank + 1) * per_rank].split(per_rank // accum)
-        ys = y[s, rank * per_rank : (rank + 1) * per_rank].split(per_rank // accum)
-        train_step(model, opt, list(zip(xs, ys)), grad_clip=1.0, device=device)
-    state = fsdp_full_state_dict(model) if strategy == "fsdp" else raw.state_dict()
-    if rank == 0:
-        torch.save({k: v.detach().cpu() for k, v in state.items()}, out_path)
-    dist.barrier()
-    dist.destroy_process_group()
+    with worker_scope(rank, world, done_dir):
+        cuda = backend == "nccl"
+        if cuda:
+            torch.cuda.set_device(rank)
+        dist.init_process_group(backend, rank=rank, world_size=world)
+        device = f"cuda:{rank}" if cuda else "cpu"
+        ctx = DistCtx(rank, rank, world, device, strategy)
+        raw = _fresh_model(device)
+        model = wrap_ddp(raw, ctx) if strategy == "ddp" else wrap_fsdp(raw, ctx, bf16=False)
+        opt = torch.optim.SGD(model.parameters(), lr=LR)
+        x, y = _data(STEPS)
+        per_rank = GLOBAL_BATCH // world
+        for s in range(STEPS):
+            xs = x[s, rank * per_rank : (rank + 1) * per_rank].split(per_rank // accum)
+            ys = y[s, rank * per_rank : (rank + 1) * per_rank].split(per_rank // accum)
+            train_step(model, opt, list(zip(xs, ys)), grad_clip=1.0, device=device)
+        state = fsdp_full_state_dict(model) if strategy == "fsdp" else raw.state_dict()
+        if rank == 0:
+            torch.save({k: v.detach().cpu() for k, v in state.items()}, out_path)
 
 
 def check_equivalence(world: int = 2, accum: int = 1, strategy: str = "ddp", backend: str = "gloo") -> dict:
@@ -97,16 +95,19 @@ def check_equivalence(world: int = 2, accum: int = 1, strategy: str = "ddp", bac
     ref = run_reference("cuda:0" if backend == "nccl" else "cpu")
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "dist.pt")
-        mp.spawn(_worker, args=(world, _free_port(), accum, strategy, backend, out), nprocs=world, join=True)
+        teardown_note = spawn_workers(_worker, (world, _free_port(), accum, strategy, backend, out), nprocs=world)
         got = torch.load(out, weights_only=True)
     keys = set(ref) & set(got)
     assert keys, "no parameters to compare (state-dict key mismatch)"
     max_diff = max((ref[k].float() - got[k].float()).abs().max().item() for k in keys)
-    return {
+    result = {
         "strategy": strategy, "world": world, "accum": accum, "backend": backend,
         "steps": STEPS, "global_batch": GLOBAL_BATCH, "params_compared": len(keys),
         "max_abs_param_diff": max_diff, "tolerance": 1e-5, "passed": max_diff < 1e-5,
     }
+    if teardown_note:  # the comparison above is complete; the abort happened after it was computed
+        result["teardown_abort"] = teardown_note
+    return result
 
 
 def main() -> None:

@@ -136,11 +136,14 @@ def train(
     strategy: str = "single",
     activation_checkpointing: bool = False,
     stop_step: int | None = None,
+    teardown: bool = True,
 ) -> dict:
     """Run training and return the summary dict (also written to ``out_dir/summary.json``).
 
     ``stop_step`` ends the run early while keeping the full LR schedule of ``max_steps``
     (used to test resume). In distributed runs every rank must call this function.
+    ``teardown=False`` leaves the process group alive for a launcher that destroys it itself
+    (``parallel.worker_scope``); the default tears it down here.
     """
     ctx = init_distributed(strategy, device)
     clean = False
@@ -150,7 +153,8 @@ def train(
         clean = True
         return result
     finally:
-        shutdown(ctx, clean)
+        if teardown:
+            shutdown(ctx, clean)
 
 
 def _train(cfg, data_path, out_dir, ctx, seed, resume, compile_model, peak_tflops, quiet,
