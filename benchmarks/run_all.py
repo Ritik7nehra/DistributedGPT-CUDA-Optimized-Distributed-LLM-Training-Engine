@@ -250,44 +250,43 @@ def suite_precision(device, quick):
                  "train.py enables AMP on CUDA only.")
 
 
-def _scale_worker(rank, world, port, size, steps, repeats, out_path):
+def _scale_worker(rank, world, port, size, steps, repeats, out_path, done_dir):
     os.environ.update(MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port), RANK=str(rank), WORLD_SIZE=str(world))
     import torch.distributed as dist
+    from parallel import DistCtx, worker_scope, wrap_ddp
 
-    cuda = torch.cuda.is_available()
-    if cuda:
-        torch.cuda.set_device(rank)
-    dist.init_process_group("nccl" if cuda else "gloo", rank=rank, world_size=world)
-    device = f"cuda:{rank}" if cuda else "cpu"
-    from parallel import DistCtx, wrap_ddp
-
-    cfg = GPTConfig(vocab_size=96, dropout=0.0, **SIZES[size])
-    torch.manual_seed(0)
-    model = wrap_ddp(GPT(cfg).to(device), DistCtx(rank, rank, world, device, "ddp"))
-    opt = torch.optim.AdamW(model.parameters(), lr=1e-4)
-    B = 8
-    x = torch.randint(0, 96, (B, cfg.block_size), device=device)
-    for _ in range(5):
-        train_step(model, opt, [(x, x)], 1.0, device, amp=cuda)
-    samples = []
-    for _ in range(repeats):
-        dist.barrier()
-        sync(device)
-        t = time.perf_counter()
-        for _ in range(steps):
+    with worker_scope(rank, world, done_dir):
+        cuda = torch.cuda.is_available()
+        if cuda:
+            torch.cuda.set_device(rank)
+        dist.init_process_group("nccl" if cuda else "gloo", rank=rank, world_size=world)
+        device = f"cuda:{rank}" if cuda else "cpu"
+        cfg = GPTConfig(vocab_size=96, dropout=0.0, **SIZES[size])
+        torch.manual_seed(0)
+        model = wrap_ddp(GPT(cfg).to(device), DistCtx(rank, rank, world, device, "ddp"))
+        opt = torch.optim.AdamW(model.parameters(), lr=1e-4)
+        B = 8
+        x = torch.randint(0, 96, (B, cfg.block_size), device=device)
+        for _ in range(5):
             train_step(model, opt, [(x, x)], 1.0, device, amp=cuda)
-        sync(device)
-        samples.append(B * cfg.block_size * world * steps / (time.perf_counter() - t))
-    if rank == 0:
-        with open(out_path, "w") as f:
-            json.dump(samples, f)
-    dist.destroy_process_group()
+        samples = []
+        for _ in range(repeats):
+            dist.barrier()
+            sync(device)
+            t = time.perf_counter()
+            for _ in range(steps):
+                train_step(model, opt, [(x, x)], 1.0, device, amp=cuda)
+            sync(device)
+            samples.append(B * cfg.block_size * world * steps / (time.perf_counter() - t))
+        if rank == 0:
+            with open(out_path, "w") as f:
+                json.dump(samples, f)
 
 
 def suite_scaling(device, quick):
     import tempfile
 
-    import torch.multiprocessing as mp
+    from parallel import spawn_workers
 
     cuda = torch.cuda.is_available()
     max_world = torch.cuda.device_count() if cuda else min(4, os.cpu_count() or 1)
@@ -301,7 +300,7 @@ def suite_scaling(device, quick):
             port = s.getsockname()[1]
             out = os.path.join(tmp, "r.json")
             s.close()
-            mp.spawn(_scale_worker, args=(w, port, "tiny", 10 if quick else 20, 3, out), nprocs=w, join=True)
+            spawn_workers(_scale_worker, (w, port, "tiny", 10 if quick else 20, 3, out), nprocs=w)
             samples = json.load(open(out))
         tps = statistics.median(samples)
         base = base or tps
@@ -314,41 +313,41 @@ def suite_scaling(device, quick):
                     "demonstrates the machinery, not GPU scaling."))
 
 
-def _memory_worker(rank, world, port, strategy, size, out_path):
+def _memory_worker(rank, world, port, strategy, size, out_path, done_dir):
     os.environ.update(MASTER_ADDR="127.0.0.1", MASTER_PORT=str(port), RANK=str(rank), WORLD_SIZE=str(world))
     import torch.distributed as dist
+    from parallel import DistCtx, enable_activation_checkpointing, worker_scope, wrap_ddp, wrap_fsdp
 
-    cuda = torch.cuda.is_available()
-    if cuda:
-        torch.cuda.set_device(rank)
-    dist.init_process_group("nccl" if cuda else "gloo", rank=rank, world_size=world)
-    device = f"cuda:{rank}" if cuda else "cpu"
-    from parallel import DistCtx, enable_activation_checkpointing, wrap_ddp, wrap_fsdp
-
-    ctx = DistCtx(rank, rank, world, device, "fsdp" if strategy != "ddp" else "ddp")
-    cfg = GPTConfig(vocab_size=96, dropout=0.0, **SIZES[size])
-    torch.manual_seed(0)
-    raw = GPT(cfg).to(device)
-    if strategy == "fsdp+ac":
-        enable_activation_checkpointing(raw)
-    model = wrap_ddp(raw, ctx) if strategy == "ddp" else wrap_fsdp(raw, ctx, bf16=cuda)
-    opt = torch.optim.AdamW(model.parameters(), lr=1e-4)
-    x = torch.randint(0, 96, (8, cfg.block_size), device=device)
-    if cuda:
-        torch.cuda.reset_peak_memory_stats()
-    for _ in range(3):
-        train_step(model, opt, [(x, x)], 1.0, device, amp=cuda and strategy == "ddp")
-    sync(device)
-    if rank == 0:
-        peak = torch.cuda.max_memory_allocated() / 2**20 if cuda else None
-        json.dump({"peak_mb": peak}, open(out_path, "w"))
-    dist.destroy_process_group()
+    with worker_scope(rank, world, done_dir):
+        cuda = torch.cuda.is_available()
+        if cuda:
+            torch.cuda.set_device(rank)
+        dist.init_process_group("nccl" if cuda else "gloo", rank=rank, world_size=world)
+        device = f"cuda:{rank}" if cuda else "cpu"
+        ctx = DistCtx(rank, rank, world, device, "fsdp" if strategy != "ddp" else "ddp")
+        cfg = GPTConfig(vocab_size=96, dropout=0.0, **SIZES[size])
+        torch.manual_seed(0)
+        raw = GPT(cfg).to(device)
+        if strategy == "fsdp+ac":
+            enable_activation_checkpointing(raw)
+        model = wrap_ddp(raw, ctx) if strategy == "ddp" else wrap_fsdp(raw, ctx, bf16=cuda)
+        opt = torch.optim.AdamW(model.parameters(), lr=1e-4)
+        x = torch.randint(0, 96, (8, cfg.block_size), device=device)
+        if cuda:
+            torch.cuda.reset_peak_memory_stats()
+        for _ in range(3):
+            train_step(model, opt, [(x, x)], 1.0, device, amp=cuda and strategy == "ddp")
+        sync(device)
+        if rank == 0:
+            peak = torch.cuda.max_memory_allocated() / 2**20 if cuda else None
+            with open(out_path, "w") as f:
+                json.dump({"peak_mb": peak}, f)
 
 
 def suite_memory(device, quick):
     import tempfile
 
-    import torch.multiprocessing as mp
+    from parallel import spawn_workers
 
     if not torch.cuda.is_available() or torch.cuda.device_count() < 2:
         return skipped("Peak GPU memory: DDP vs FSDP vs FSDP+activation checkpointing",
@@ -362,7 +361,7 @@ def suite_memory(device, quick):
                 out = os.path.join(tmp, "r.json")
                 s.close()
                 world = torch.cuda.device_count()
-                mp.spawn(_memory_worker, args=(world, port, strategy, size, out), nprocs=world, join=True)
+                spawn_workers(_memory_worker, (world, port, strategy, size, out), nprocs=world)
                 rows.append([size, strategy, world, fmt(json.load(open(out))["peak_mb"], 0)])
     return table("Peak GPU memory per rank (batch 8)", ["model", "strategy", "GPUs", "peak MB (rank 0)"], rows)
 

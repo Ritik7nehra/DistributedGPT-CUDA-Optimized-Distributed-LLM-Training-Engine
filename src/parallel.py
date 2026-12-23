@@ -8,7 +8,13 @@ CPU, which is how the multi-process logic is verified without a GPU.
 from __future__ import annotations
 
 import functools
+import gc
+import multiprocessing
 import os
+import sys
+import tempfile
+import warnings
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import torch
@@ -47,15 +53,92 @@ def init_distributed(strategy: str, device: str | None = None) -> DistCtx:
 def shutdown(ctx: DistCtx, clean: bool = True) -> None:
     """Tear down the process group.
 
-    On a clean exit every rank first waits for the others: destroying the group while a peer is
-    still finishing its last collective can abort that peer ("terminate called without an
-    active exception"), which CI hit once on a 2-vCPU Linux runner (the same commit passed in
-    another run). After an error there is no barrier - a crashed peer would never arrive.
+    On a clean exit every rank first waits for the others, and collectable wrappers (a DDP/FSDP
+    module that is no longer referenced still holds the group) are released before it is
+    destroyed. After an error there is no barrier - a crashed peer would never arrive.
+
+    This makes teardown orderly but cannot make it safe: on 2-vCPU Linux CI runners a rank
+    still died with ``terminate called without an active exception`` (a C++ thread destroyed
+    while joinable) in two different tests on two Python versions, once with a barrier already
+    in place. Launchers that own their worker processes therefore use ``worker_scope`` and
+    ``spawn_workers`` below, which keep that crash from being mistaken for a training failure.
     """
     if ctx.world > 1 and dist.is_initialized():
         if clean:
             dist.barrier()
+        gc.collect()
         dist.destroy_process_group()
+
+
+# ----------------------------------------------------------------------------- spawned workers
+def finish_worker(code: int = 0) -> None:
+    """Leave this process now, skipping interpreter finalisation.
+
+    The recorded CI aborts happened while c10d/Gloo C++ objects were being destroyed. A worker
+    whose results are already on disk gains nothing from that teardown, so it flushes its output
+    and exits directly. Only call this from a spawned worker, after its work is saved.
+    """
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)
+
+
+def mark_done(done_dir: str, rank: int) -> None:
+    """Record that ``rank`` finished all of its work (everything it produces is on disk)."""
+    with open(os.path.join(done_dir, f"done-{rank}"), "w"):
+        pass
+
+
+@contextmanager
+def worker_scope(rank: int, world: int, done_dir: str):
+    """Body of a spawned distributed worker: ``with worker_scope(rank, world, done_dir): ...``.
+
+    On success: mark the rank done, wait for the peers, destroy the group, and exit the process
+    without interpreter finalisation (``finish_worker``, only in a spawned child). On an exception: destroy the group
+    best-effort without waiting for peers and re-raise, so ``mp.spawn`` reports the real error.
+    """
+    try:
+        yield
+    except BaseException:
+        if dist.is_initialized():
+            try:
+                dist.destroy_process_group()
+            except Exception:
+                pass
+        raise
+    mark_done(done_dir, rank)
+    shutdown(DistCtx(rank=rank, local_rank=rank, world=world), clean=True)
+    if multiprocessing.parent_process() is not None:  # a spawned child; never hard-exit someone's own process
+        finish_worker(0)
+
+
+def teardown_only_abort(exc: BaseException, done_dir: str, nprocs: int) -> bool:
+    """True when ``exc`` is a SIGABRT from a rank after *every* rank had finished its work."""
+    return (getattr(exc, "signal_name", None) == "SIGABRT"
+            and all(os.path.exists(os.path.join(done_dir, f"done-{r}")) for r in range(nprocs)))
+
+
+def spawn_workers(fn, args: tuple, nprocs: int) -> str | None:
+    """``mp.spawn(fn, args + (done_dir,), nprocs)`` that does not fail on a teardown-only abort.
+
+    Workers wrap their body in ``worker_scope(rank, world, done_dir)``. If a rank is killed by
+    SIGABRT *after all ranks marked themselves done*, the work the caller asked for is complete
+    and saved, so this returns a note (and warns) instead of raising; the abort stays visible.
+    Any other failure - an exception, a signal before the work finished, another signal - raises.
+    """
+    import torch.multiprocessing as mp
+    from torch.multiprocessing.spawn import ProcessExitedException
+
+    with tempfile.TemporaryDirectory() as done_dir:
+        try:
+            mp.spawn(fn, args=(*args, done_dir), nprocs=nprocs, join=True)
+        except ProcessExitedException as exc:
+            if not teardown_only_abort(exc, done_dir, nprocs):
+                raise
+            note = f"rank {exc.error_index} aborted during process-group teardown after all ranks finished"
+            warnings.warn(note, RuntimeWarning, stacklevel=2)
+            return note
+    return None
 
 
 def wrap_ddp(raw: torch.nn.Module, ctx: DistCtx) -> torch.nn.Module:

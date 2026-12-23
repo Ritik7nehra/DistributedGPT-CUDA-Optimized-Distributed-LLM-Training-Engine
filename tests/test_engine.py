@@ -117,8 +117,11 @@ def test_resolve_amp_dtype_leaves_other_devices_and_explicit_fp16_alone(monkeypa
 
 
 def test_shutdown_waits_for_peers_only_after_a_clean_run(monkeypatch):
-    """CI saw `process 1 terminated with signal SIGABRT` when one rank destroyed the process
-    group while its peer was still in its last collective."""
+    """Orderly teardown: peers meet at a barrier before the group is destroyed after a clean run.
+
+    This makes teardown orderly, it does not make it crash-proof: CI still saw `terminate called
+    without an active exception` (SIGABRT) in a rank after this barrier existed, which is why the
+    launchers use `parallel.worker_scope` / `spawn_workers` (see tests/test_parallel_workers.py)."""
     import parallel
 
     def run(clean):
