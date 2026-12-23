@@ -1,6 +1,6 @@
 {
   "label": "ritiks-macbook-pro-mps",
-  "timestamp": "2026-12-21T23:34:52-0500",
+  "timestamp": "2026-12-23T01:31:01-0500",
   "environment": {
     "platform": "macOS-27.3-arm64-arm-64bit",
     "machine": "arm64",
@@ -10,16 +10,16 @@
     "cpu_count": 12,
     "ram_gb": 24.0,
     "device": "mps",
-    "git_commit": "d08db83",
-    "git_dirty": true
+    "git_commit": "5c4629b",
+    "git_dirty": false
   },
   "pytest": {
-    "passed": 128,
+    "passed": 324,
     "failed": 0,
-    "skipped": 9,
+    "skipped": 14,
     "errors": 0,
-    "summary": "128 passed, 9 skipped, 1 warning in 32.50s",
-    "seconds": 33.1,
+    "summary": "324 passed, 14 skipped, 1 warning in 122.80s (0:02:02)",
+    "seconds": 123.4,
     "ok": true
   },
   "equivalence": [

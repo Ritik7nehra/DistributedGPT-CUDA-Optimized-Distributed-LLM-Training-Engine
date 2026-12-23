@@ -28,23 +28,23 @@ To train on public text instead: `python scripts/prepare_data.py --source shakes
 ## Verified results
 
 <!-- RESULTS:START -->
-Recorded on: **Apple M6** (mps/cpu; PyTorch 2.16.0; commit `d08db83`); **Tesla T4** (cuda; PyTorch 2.14.1+cu130; commit `0f9f227`). Each row names the hardware it was measured on; full tables are in [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
+Recorded on: **Apple M6** (mps/cpu; PyTorch 2.16.0; commit `5c4629b`); **Tesla T4** (cuda; PyTorch 2.14.1+cu130; commit `0f9f227`). Each row names the hardware it was measured on; full tables are in [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
 
 | Area | Result |
 |---|---|
-| Test suite (Apple M6) | **128 passed**, 0 failed, 9 skipped (skipped = tests that need hardware this machine lacks; commit `d08db83`, local changes) |
+| Test suite (Apple M6) | **324 passed**, 0 failed, 14 skipped (skipped = tests that need hardware this machine lacks; commit `5c4629b`) |
 | DDP / FSDP2 = single process (Apple M6) | max parameter difference **7.5e-09** over 5 configurations (up to 4 ranks, with gradient accumulation; gloo) |
 | Test suite (Tesla T4) | **190 passed**, **2 failed**, 3 skipped (skipped = tests that need hardware this machine lacks; commit `0f9f227`) - listed in [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md) |
 | DDP / FSDP2 = single process (Tesla T4) | max parameter difference **6.0e-08** over 5 configurations (up to 4 ranks, with gradient accumulation; gloo) |
 | Language-model quality | val loss **2.111 +- 0.008** nats/char (3.05 bits/char, 3 seeds, 1500 steps) vs unigram 3.19 and bigram 2.47 (Apple M6 (MPS GPU)) |
-| KV-cache decoding (CPU) | **1.57x - 9.8x** vs recomputing, output identical in 6/6 configurations (Apple M6) |
+| KV-cache decoding (CPU) | **1.56x - 9.7x** vs recomputing, output identical in 6/6 configurations (Apple M6) |
 | KV-cache decoding (GPU) | **0.91x - 1.6x** vs recomputing, output identical in 6/6 configurations (Tesla T4) - **slower than recomputing in some configurations** (see the decode table in RESULTS.md) |
 | SDPA attention (cpu) | 1.1x vs explicit softmax at T=512; max \|diff\| 2.1e-07 (Apple M6) |
 | SDPA attention (mps) | 1.2x vs explicit softmax at T=512; max \|diff\| 2.4e-07 (Apple M6 (MPS GPU)) |
 | SDPA attention (cuda) | 1.35x vs explicit softmax at T=512; max \|diff\| 3.0e-07 (Tesla T4) |
-| Training throughput (cpu) | 10,112 tokens/s (small model, fp32, Apple M6) |
+| Training throughput (cpu) | 9,995 tokens/s (small model, fp32, Apple M6) |
 | bf16 autocast matmul (cpu) | 435x **slower** (so AMP is off on CPU) (Apple M6) |
-| Training throughput (mps) | 74,497 tokens/s (small model, bf16, Apple M6 (MPS GPU)); 1.8x the fp32 run of the same model (41,849 tokens/s) |
+| Training throughput (mps) | 73,549 tokens/s (small model, bf16, Apple M6 (MPS GPU)); 1.8x the fp32 run of the same model (41,583 tokens/s) |
 | bf16 autocast matmul (mps) | 3.3x faster than fp32 (Apple M6 (MPS GPU)) |
 | Training throughput (cuda) | 22,763 tokens/s (medium model, fp16, Tesla T4); 4.1x the fp32 run of the same model (5,560 tokens/s) |
 | bf16 autocast matmul (cuda) | 1.8x **slower** than fp32 (this GPU has no native bf16); fp16 autocast is 5.1x faster, which train.py now selects (Tesla T4) |
