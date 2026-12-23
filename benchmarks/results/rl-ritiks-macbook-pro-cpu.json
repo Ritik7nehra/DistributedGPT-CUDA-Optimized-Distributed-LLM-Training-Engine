@@ -1,0 +1,419 @@
+{
+  "label": "ritiks-macbook-pro-cpu",
+  "timestamp": "2026-12-22T07:06:26-0500",
+  "quick": false,
+  "environment": {
+    "platform": "macOS-27.3-arm64-arm-64bit",
+    "machine": "arm64",
+    "python": "3.12.16",
+    "torch": "2.16.0",
+    "cpu_model": "Apple M6",
+    "cpu_count": 12,
+    "ram_gb": 24.0,
+    "device": "cpu",
+    "git_commit": "0f9f227",
+    "git_dirty": true
+  },
+  "rl": {
+    "setup": {
+      "workers": 3,
+      "prompts_per_update": 64,
+      "group_size": 8,
+      "repeats": 3,
+      "updates_per_run": 40
+    },
+    "learning": {
+      "status": "ok",
+      "title": "Learning check: greedy accuracy on 400 held-out addition problems before and after RL (3 seeds)",
+      "columns": [
+        "seed",
+        "mode",
+        "accuracy before %",
+        "accuracy after %",
+        "change (points)",
+        "sampled reward, first 10 updates %",
+        "sampled reward, last 10 updates %",
+        "seconds to +5 points",
+        "training wall s",
+        "mean staleness (versions)"
+      ],
+      "rows": [
+        [
+          0,
+          "sync",
+          52.0,
+          58.0,
+          6.0,
+          45.4,
+          55.5,
+          2.22,
+          5.9,
+          0.0
+        ],
+        [
+          0,
+          "async",
+          52.0,
+          58.5,
+          6.5,
+          45.3,
+          55.9,
+          1.25,
+          4.7,
+          0.99
+        ],
+        [
+          1,
+          "sync",
+          32.0,
+          44.0,
+          12.0,
+          24.6,
+          33.0,
+          0.75,
+          6.0,
+          0.0
+        ],
+        [
+          1,
+          "async",
+          32.0,
+          44.5,
+          12.5,
+          24.4,
+          34.0,
+          0.65,
+          4.7,
+          0.99
+        ],
+        [
+          2,
+          "sync",
+          45.5,
+          50.7,
+          5.2,
+          40.2,
+          47.5,
+          3.73,
+          6.0,
+          0.0
+        ],
+        [
+          2,
+          "async",
+          45.5,
+          51.7,
+          6.2,
+          40.6,
+          47.5,
+          1.18,
+          4.6,
+          0.99
+        ],
+        [
+          "mean",
+          "sync",
+          "",
+          "",
+          7.7,
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        [
+          "mean",
+          "async",
+          "",
+          "",
+          8.4,
+          "",
+          "",
+          "",
+          "",
+          ""
+        ]
+      ],
+      "note": "Same warm-started model and held-out set for both modes; sampling noise on 400 problems is about 2.5 points, so changes of a few points are suggestive and consistent signs across seeds are the evidence. 'Sampled reward' is the training batches' mean reward at temperature 1."
+    },
+    "sync_async": {
+      "status": "ok",
+      "title": "Sync vs async on a heavy-tailed task (3 rollout workers, 1 learner, 40 updates)",
+      "columns": [
+        "configuration",
+        "samples/s generated",
+        "updates/s",
+        "worker busy %",
+        "learner busy %",
+        "learner waiting %",
+        "staleness mean",
+        "staleness max",
+        "stale samples dropped %"
+      ],
+      "rows": [
+        [
+          "sync",
+          5396.0,
+          10.54,
+          41.0,
+          31.0,
+          68.0,
+          0.0,
+          0,
+          0.0
+        ],
+        [
+          "async, max staleness 1",
+          6824.0,
+          12.97,
+          68.0,
+          63.0,
+          34.0,
+          0.93,
+          1,
+          2.1
+        ],
+        [
+          "async, max staleness 2",
+          6744.0,
+          13.17,
+          69.0,
+          65.0,
+          31.0,
+          0.96,
+          2,
+          0.0
+        ],
+        [
+          "async, max staleness 4",
+          6958.0,
+          13.59,
+          69.0,
+          64.0,
+          32.0,
+          0.97,
+          2,
+          0.0
+        ]
+      ],
+      "note": "Copy task: rollouts are 1-4 tokens for most prompts and 12-20 for 15%. Completion length across the run: median 4, p90 15, p99 21, longest 24 tokens. Sync: the learner waits for the slowest worker, the workers wait for the update. Async: workers keep generating on the weights they last loaded; samples older than the staleness bound are dropped."
+    },
+    "straggler": {
+      "status": "ok",
+      "title": "A slow rollout worker (synthetic: every engine step of worker 0 takes 3x as long)",
+      "columns": [
+        "configuration",
+        "samples/s generated",
+        "updates/s",
+        "worker busy %",
+        "learner busy %",
+        "learner waiting %",
+        "staleness mean",
+        "staleness max",
+        "stale samples dropped %"
+      ],
+      "rows": [
+        [
+          "sync, all workers equal",
+          5396.0,
+          10.54,
+          41.0,
+          31.0,
+          68.0,
+          0.0,
+          0,
+          0.0
+        ],
+        [
+          "sync, worker 0 is 3x slower",
+          2591.0,
+          5.06,
+          33.0,
+          17.0,
+          83.0,
+          0.0,
+          0,
+          0.0
+        ],
+        [
+          "async (staleness 2), worker 0 is 3x slower",
+          5903.0,
+          11.44,
+          72.0,
+          53.0,
+          43.0,
+          0.85,
+          2,
+          0.6
+        ]
+      ],
+      "note": "Sync waits for the slow worker every update; async lets the fast workers keep producing and the slow worker's samples arrive staler. The slowdown is injected with a sleep, not a real slow device."
+    },
+    "dispatch": {
+      "status": "ok",
+      "title": "Where prompts go: round-robin vs length-aware (longest predicted answer first, onto the least-loaded worker)",
+      "columns": [
+        "dispatch",
+        "samples/s generated",
+        "updates/s",
+        "tail idle % (1 - mean/max worker time)",
+        "rollout batch occupancy %",
+        "worker busy %"
+      ],
+      "rows": [
+        [
+          "round_robin",
+          5400.0,
+          10.55,
+          3.0,
+          25.0,
+          41.0
+        ],
+        [
+          "length_aware",
+          5276.0,
+          10.31,
+          2.0,
+          26.0,
+          39.0
+        ]
+      ],
+      "note": "The predicted length is the length of the correct answer, known from the prompt; sampled completions can still run longer. Occupancy = share of a job's requests still generating, averaged over engine iterations: low values mean a few long rollouts run alone at the end of a job."
+    },
+    "batching": {
+      "status": "ok",
+      "title": "Learner micro-batching: sorting samples by length before chunking",
+      "columns": [
+        "micro-batches",
+        "padding % of processed positions",
+        "learner update ms",
+        "updates/s"
+      ],
+      "rows": [
+        [
+          "arrival order (shuffled)",
+          73.4,
+          82.2,
+          6.79
+        ],
+        [
+          "length-aware (sorted)",
+          9.9,
+          30.9,
+          10.39
+        ]
+      ],
+      "note": "Micro-batches of 32 sequences; padding is positions computed for PAD tokens. The gradient is identical either way (tested), only the cost differs."
+    },
+    "weightsync": {
+      "status": "ok",
+      "title": "Weight sync cost (shared-memory copy: learner publishes, each worker loads before its next job)",
+      "columns": [
+        "model",
+        "weights MiB",
+        "rollout workers",
+        "publish ms",
+        "worker load ms (per job)",
+        "worker wait for the lock ms",
+        "iteration ms",
+        "publish + load as % of an iteration"
+      ],
+      "rows": [
+        [
+          "2 layers x 64",
+          "0.40",
+          2,
+          0.03,
+          0.25,
+          0.07,
+          201.0,
+          0.14
+        ],
+        [
+          "2 layers x 64",
+          "0.40",
+          4,
+          0.03,
+          0.48,
+          0.26,
+          125.0,
+          0.41
+        ],
+        [
+          "4 layers x 128",
+          "3.06",
+          2,
+          0.14,
+          0.51,
+          0.16,
+          498.0,
+          0.14
+        ],
+        [
+          "4 layers x 128",
+          "3.06",
+          4,
+          0.15,
+          1.01,
+          0.56,
+          372.0,
+          0.32
+        ],
+        [
+          "6 layers x 256",
+          "18.15",
+          2,
+          0.48,
+          1.29,
+          0.41,
+          941.0,
+          0.19
+        ],
+        [
+          "6 layers x 256",
+          "18.15",
+          4,
+          0.48,
+          2.45,
+          1.39,
+          797.0,
+          0.37
+        ]
+      ],
+      "note": "Same-host copy bandwidth is the floor. Across machines this becomes a network broadcast (NCCL or a parameter server) whose cost scales with weights MiB / link bandwidth; that is not measured here."
+    },
+    "ddp": {
+      "status": "ok",
+      "title": "Learner as DDP (gloo): 1 rank with 2 threads vs 2 ranks with 1 thread each",
+      "columns": [
+        "learner ranks",
+        "threads per rank",
+        "update ms",
+        "updates/s",
+        "learner busy %",
+        "accuracy after %"
+      ],
+      "rows": [
+        [
+          1,
+          2,
+          23.4,
+          13.11,
+          31.0,
+          57.5
+        ],
+        [
+          2,
+          1,
+          20.2,
+          13.28,
+          27.0,
+          57.5
+        ]
+      ],
+      "note": "Each rank trains its length-sorted share of the batch; the gradient equals the single-process one (tested, dgpt_rl/check.py). The total thread count is held equal."
+    },
+    "seconds": 469.1
+  }
+}

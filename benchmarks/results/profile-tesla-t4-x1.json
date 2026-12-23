@@ -1,0 +1,151 @@
+{
+  "label": "tesla-t4-x1",
+  "timestamp": "2026-12-23T04:38:35+0000",
+  "environment": {
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "python": "3.13.18",
+    "torch": "2.14.1+cu130",
+    "cpu_model": "Intel(R) Xeon(R) CPU @ 2.00GHz",
+    "cpu_count": 2,
+    "ram_gb": 12.7,
+    "device": "cuda",
+    "git_commit": "0f9f227",
+    "git_dirty": true,
+    "gpu_name": "Tesla T4",
+    "gpu_count": 1,
+    "gpu_mem_gb": 14.6,
+    "cuda": "13.0",
+    "cudnn": 92400,
+    "nccl": "2.30.7"
+  },
+  "profile": {
+    "size": "small",
+    "batch": 1,
+    "prompt": 8,
+    "new_tokens": 64,
+    "variants": {
+      "dynamic KV cache": {
+        "wall_ms_per_step": 3.3599532968739965,
+        "launches_per_step": 91.8125,
+        "device_ops_per_step": 91.8125,
+        "gpu_busy_ms_per_step": 0.8608301562500275,
+        "gpu_idle_fraction": 0.7437969875798813,
+        "aten_calls_per_step": 614.8125,
+        "top_kernels": [
+          {
+            "name": "fmha_cutlassF_f32_aligned_64x64_rf_sm75(PyTorchMemEffAttention::AttentionKernel<float, cut",
+            "calls_per_step": 6.0,
+            "total_ms_per_step": 0.22783842187500056
+          },
+          {
+            "name": "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, float, float, float",
+            "calls_per_step": 11.8125,
+            "total_ms_per_step": 0.12507684375000008
+          },
+          {
+            "name": "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, float, float, float",
+            "calls_per_step": 5.90625,
+            "total_ms_per_step": 0.11896445312500586
+          },
+          {
+            "name": "void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<float, float, false>(",
+            "calls_per_step": 13.0,
+            "total_ms_per_step": 0.103441093750013
+          },
+          {
+            "name": "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, float, float, float",
+            "calls_per_step": 6.890625,
+            "total_ms_per_step": 0.09379862500000419
+          },
+          {
+            "name": "void at::native::(anonymous namespace)::CatArrayBatchedCopy_vectorized<at::native::(anonym",
+            "calls_per_step": 11.625,
+            "total_ms_per_step": 0.05019595312499672
+          }
+        ]
+      },
+      "static cache (eager)": {
+        "wall_ms_per_step": 4.528317843750074,
+        "launches_per_step": 112.71875,
+        "device_ops_per_step": 112.765625,
+        "gpu_busy_ms_per_step": 1.075365921874968,
+        "gpu_idle_fraction": 0.7625241957431999,
+        "aten_calls_per_step": 741.984375,
+        "top_kernels": [
+          {
+            "name": "fmha_cutlassF_f32_aligned_64x64_rf_sm75(PyTorchMemEffAttention::AttentionKernel<float, cut",
+            "calls_per_step": 6.0,
+            "total_ms_per_step": 0.36416814062500463
+          },
+          {
+            "name": "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, float, float, float",
+            "calls_per_step": 11.8125,
+            "total_ms_per_step": 0.12396281249999265
+          },
+          {
+            "name": "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, float, float, float",
+            "calls_per_step": 5.90625,
+            "total_ms_per_step": 0.11853099999999413
+          },
+          {
+            "name": "void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<float, float, false>(",
+            "calls_per_step": 13.0,
+            "total_ms_per_step": 0.10354556249999453
+          },
+          {
+            "name": "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, float, float, float",
+            "calls_per_step": 6.890625,
+            "total_ms_per_step": 0.09267910937499962
+          },
+          {
+            "name": "void at::native::index_elementwise_kernel<128, 4, at::native::index_copy_kernel_impl<at::n",
+            "calls_per_step": 11.8125,
+            "total_ms_per_step": 0.06600989062499428
+          }
+        ]
+      },
+      "static cache + CUDA graph": {
+        "wall_ms_per_step": 1.0906745937493412,
+        "launches_per_step": 2.46875,
+        "device_ops_per_step": 112.765625,
+        "gpu_busy_ms_per_step": 0.6159580312500023,
+        "gpu_idle_fraction": 0.4352504085269252,
+        "aten_calls_per_step": 10.59375,
+        "top_kernels": [
+          {
+            "name": "fmha_cutlassF_f32_aligned_64x64_rf_sm75(PyTorchMemEffAttention::AttentionKernel<float, cut",
+            "calls_per_step": 6.0,
+            "total_ms_per_step": 0.15861395312499996
+          },
+          {
+            "name": "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, float, float, float",
+            "calls_per_step": 11.8125,
+            "total_ms_per_step": 0.12365023437500058
+          },
+          {
+            "name": "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, float, float, float",
+            "calls_per_step": 5.90625,
+            "total_ms_per_step": 0.07369140624999959
+          },
+          {
+            "name": "std::enable_if<!(false), void>::type internal::gemvx::kernel<int, int, float, float, float",
+            "calls_per_step": 6.890625,
+            "total_ms_per_step": 0.06936267187500023
+          },
+          {
+            "name": "void at::native::(anonymous namespace)::vectorized_layer_norm_kernel<float, float, false>(",
+            "calls_per_step": 13.0,
+            "total_ms_per_step": 0.050572406250000194
+          },
+          {
+            "name": "void at::native::index_elementwise_kernel<128, 4, at::native::index_copy_kernel_impl<at::n",
+            "calls_per_step": 11.8125,
+            "total_ms_per_step": 0.028346515624999583
+          }
+        ]
+      }
+    },
+    "graph_error": null
+  }
+}

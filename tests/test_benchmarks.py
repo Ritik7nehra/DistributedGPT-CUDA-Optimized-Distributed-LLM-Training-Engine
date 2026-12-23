@@ -52,13 +52,23 @@ def test_recorded_t4_results_render_without_inventing_numbers():
     assert "kernel" in ev and ev["kernel"]["hardware"] == "Tesla T4"
 
 
-@pytest.mark.skipif(not os.path.exists(os.path.join(RESULTS, "train-tesla-t4-x1.json")), reason="no T4 run recorded")
 def test_old_training_summaries_report_the_dtype_they_really_used():
-    run = load("train-tesla-t4-x1.json")
-    assert "amp_dtype_used" not in run            # recorded before the field existed
-    assert report.amp_label(run) == "bf16"        # train.py autocast to the configured dtype on CUDA then
+    """The first T4 run was recorded before ``amp_dtype_used`` existed; a record in that format must still read right."""
+    old = {"config": {"train": {"amp": True, "amp_dtype": "bfloat16"}}, "environment": {"device": "cuda"}}
+    assert "amp_dtype_used" not in old
+    assert report.amp_label(old) == "bf16"        # train.py autocast to the configured dtype on CUDA then
+    assert report.amp_label({**old, "environment": {"device": "cpu"}}) == "fp32"   # AMP stays off on CPU
     assert report.amp_label({"amp_dtype_used": "float16", "environment": {}}) == "float16"
     assert report.amp_label({"amp_dtype_used": None, "environment": {}}) == "fp32"
+
+
+@pytest.mark.skipif(not os.path.exists(os.path.join(RESULTS, "train-tesla-t4-x1.json")), reason="no T4 run recorded")
+def test_recorded_t4_training_run_says_which_precision_it_used():
+    run = load("train-tesla-t4-x1.json")
+    assert report.amp_label(run) in ("float16", "bfloat16", "bf16", "fp32")
+    assert run["environment"]["gpu_name"] == "Tesla T4" and run["steps"] > 0 and run["tokens_per_sec"] > 0
+    if run.get("amp_dtype_used") == "float16":  # a GPU without native bf16 must not be trained with emulated bf16
+        assert "no native bf16" in run["precision_note"]
 
 
 def test_markdown_tables_escape_pipes_inside_cells():
@@ -136,3 +146,40 @@ def test_profile_table_renders_and_marks_missing_numbers():
                                                               "gpu_idle_fraction": None}}}}
     md = "\n".join(report.profile_md(prof))
     assert "87%" in md and "n/a" in md and "capture failed" in md
+
+
+def test_serving_section_is_generated_from_the_recorded_json_and_in_sync_with_the_readme():
+    serving = report.load("serving-*.json")
+    section = report.build_serving_section(serving)
+    assert section in readme_text()
+    for r in serving:
+        for key in report.SERVING_KEYS:
+            assert r["serving"][key]["title"] in section  # every recorded table is rendered
+    assert "Not measured here" in section  # the vLLM / Hugging Face / GPU gap is stated, not hidden
+
+
+def test_serving_section_without_results_says_so():
+    assert "No serving benchmark is recorded yet" in report.build_serving_section([])
+
+
+def test_perfmodel_and_fault_tolerance_sections_are_generated_and_in_sync_with_the_readme():
+    pm, ft = report.load("perfmodel-*.json"), report.load("ft-*.json")
+    text = readme_text()
+    assert report.build_perfmodel_section(pm) in text and report.build_ft_section(ft) in text
+    for r in pm:
+        assert all(r["perfmodel"][k]["title"] in report.build_perfmodel_section(pm) for k in report.PERF_KEYS)
+    for r in ft:
+        assert all(r["faulttol"][k]["title"] in report.build_ft_section(ft) for k in report.FT_KEYS)
+    if pm and not report.has_nccl(pm):
+        assert "Not measured here: NCCL" in report.build_perfmodel_section(pm)  # the missing GPU rows are stated
+    assert "No performance-model run" in report.build_perfmodel_section([])
+    assert "No fault-tolerance run" in report.build_ft_section([])
+
+
+def test_rl_section_is_generated_from_the_recorded_json_and_in_sync_with_the_readme():
+    rl = report.load("rl-*.json")
+    section = report.build_rl_section(rl)
+    assert section in readme_text()
+    for r in rl:
+        assert all(r["rl"][k]["title"] in section for k in report.RL_KEYS)
+    assert "Not measured here" in section and "No RL-loop study" in report.build_rl_section([])

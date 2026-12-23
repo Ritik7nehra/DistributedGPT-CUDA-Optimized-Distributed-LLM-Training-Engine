@@ -1,6 +1,6 @@
 {
   "label": "tesla-t4-x1",
-  "timestamp": "2026-12-22T08:22:42+0000",
+  "timestamp": "2026-12-23T04:34:07+0000",
   "quick": false,
   "environment": {
     "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
@@ -11,7 +11,7 @@
     "cpu_count": 2,
     "ram_gb": 12.7,
     "device": "cuda",
-    "git_commit": "5aebe52",
+    "git_commit": "0f9f227",
     "git_dirty": false,
     "gpu_name": "Tesla T4",
     "gpu_count": 1,
@@ -34,28 +34,28 @@
       "rows": [
         [
           128,
-          2.642,
-          1.809,
-          1.46,
+          2.933,
+          2.23,
+          1.32,
           "2.4e-07"
         ],
         [
           256,
-          4.076,
-          3.26,
-          1.25,
+          4.513,
+          3.463,
+          1.3,
           "1.8e-07"
         ],
         [
           512,
-          10.964,
-          7.49,
-          1.46,
+          11.955,
+          8.883,
+          1.35,
           "3.0e-07"
         ]
       ],
       "note": "manual = explicit softmax(QK^T)V with a mask; SDPA = F.scaled_dot_product_attention.",
-      "seconds": 2.2
+      "seconds": 2.5
     },
     "norm": {
       "status": "ok",
@@ -69,25 +69,25 @@
       "rows": [
         [
           "LayerNorm",
-          0.302,
-          222.2,
-          1.803
+          0.32,
+          209.4,
+          2.29
         ],
         [
           "RMSNorm (reference math)",
-          0.998,
-          67.2,
-          4.545
+          1.166,
+          57.5,
+          6.111
         ],
         [
           "RMSNorm (ops.rmsnorm: CUDA kernel if available)",
-          0.285,
-          235.6,
-          4.661
+          0.291,
+          230.5,
+          5.752
         ]
       ],
       "note": "GB/s = (read+write bytes)/time; compare with the device's peak memory bandwidth.",
-      "seconds": 1.5
+      "seconds": 1.8
     },
     "decode": {
       "status": "ok",
@@ -106,65 +106,155 @@
           "tiny",
           1,
           64,
-          392.0,
-          362.0,
-          0.92,
+          387.0,
+          367.0,
+          0.95,
           "yes"
         ],
         [
           "tiny",
           1,
           192,
-          485.0,
-          483.0,
-          1.0,
+          447.0,
+          425.0,
+          0.95,
           "yes"
         ],
         [
           "tiny",
           8,
           192,
-          3863.0,
-          3348.0,
-          0.87,
+          2533.0,
+          3396.0,
+          1.34,
           "yes"
         ],
         [
           "small",
           1,
           64,
-          354.0,
-          327.0,
-          0.92,
+          272.0,
+          248.0,
+          0.91,
           "yes"
         ],
         [
           "small",
           1,
           192,
-          347.0,
-          234.0,
-          0.67,
+          286.0,
+          279.0,
+          0.98,
           "yes"
         ],
         [
           "small",
           8,
           192,
-          1205.0,
-          2610.0,
-          2.17,
+          1063.0,
+          1653.0,
+          1.56,
           "yes"
         ]
       ],
       "note": "Window is at most block_size; beyond it both paths re-encode the window.",
-      "seconds": 29.0
+      "seconds": 33.7
     },
     "train": {
-      "status": "error",
-      "title": "train",
-      "reason": "OutOfMemoryError: CUDA out of memory. Tried to allocate 384.00 MiB. GPU 0 has a total capacity of 14.56 GiB of which 109.81 MiB is free. Including non-PyTorch memory, this process has 14.45 GiB memory in use. Of the allocated memory 14.15 GiB is allocated by PyTorch, and 166.10 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)",
-      "seconds": 29.4
+      "status": "ok",
+      "title": "Training step throughput (batch 32, random tokens)",
+      "columns": [
+        "model",
+        "variant",
+        "step ms",
+        "tokens/s",
+        "MFU",
+        "peak GB"
+      ],
+      "rows": [
+        [
+          "small",
+          "manual attn + LayerNorm",
+          221.4,
+          37003.0,
+          0.041,
+          1.63
+        ],
+        [
+          "small",
+          "SDPA + LayerNorm",
+          200.7,
+          40818.0,
+          0.045,
+          1.35
+        ],
+        [
+          "small",
+          "SDPA + RMSNorm",
+          219.0,
+          37405.0,
+          0.041,
+          1.35
+        ],
+        [
+          "small",
+          "SDPA + LayerNorm + fp16",
+          65.3,
+          125421.0,
+          0.138,
+          0.87
+        ],
+        [
+          "small",
+          "SDPA + RMSNorm + fp16 (CUDA kernel)",
+          87.6,
+          93519.0,
+          0.103,
+          0.88
+        ],
+        [
+          "medium",
+          "manual attn + LayerNorm",
+          "OOM",
+          "OOM",
+          "n/a",
+          "OOM"
+        ],
+        [
+          "medium",
+          "SDPA + LayerNorm",
+          2947.0,
+          5560.0,
+          0.049,
+          10.27
+        ],
+        [
+          "medium",
+          "SDPA + RMSNorm",
+          3029.6,
+          5408.0,
+          0.047,
+          10.28
+        ],
+        [
+          "medium",
+          "SDPA + LayerNorm + fp16",
+          719.8,
+          22763.0,
+          0.199,
+          6.41
+        ],
+        [
+          "medium",
+          "SDPA + RMSNorm + fp16 (CUDA kernel)",
+          813.4,
+          20144.0,
+          0.176,
+          6.5
+        ]
+      ],
+      "note": "MFU only where the device's published peak is known (A100/H100/T4/L4). OOM = did not fit in GPU memory. peak GB = torch.cuda.max_memory_allocated (CUDA only).",
+      "seconds": 164.7
     },
     "data": {
       "status": "ok",
@@ -176,19 +266,19 @@
       "rows": [
         [
           "DataLoader (workers=0)",
-          4961.0
+          5442.0
         ],
         [
           "DataLoader (workers=2)",
-          630.0
+          645.0
         ],
         [
           "DataLoader (workers=4)",
-          649.0
+          661.0
         ],
         [
           "TextDataset.batch (vectorised, used by train.py)",
-          20566.0
+          20988.0
         ]
       ],
       "note": "Worker start-up is excluded. The old benchmark timed start-up on a tiny in-memory tensor.",
@@ -205,22 +295,22 @@
       "rows": [
         [
           "fp32",
-          36.96,
-          3.718
+          40.65,
+          3.381
         ],
         [
           "bf16 autocast",
-          65.98,
-          2.083
+          73.31,
+          1.875
         ],
         [
           "fp16 autocast",
-          7.19,
-          19.111
+          7.91,
+          17.367
         ]
       ],
       "note": "On CPUs without a fast bf16 matmul path, autocast is far slower than fp32 - which is why train.py enables AMP on CUDA only.",
-      "seconds": 6.1
+      "seconds": 6.7
     },
     "scaling": {
       "status": "skipped",
@@ -248,104 +338,210 @@
         [
           "4096x1024",
           "torch eager (reference)",
-          0.5259,
-          64.0,
+          0.8504,
+          39.0,
           "0.0e+00"
         ],
         [
           "4096x1024",
           "CUDA naive (1 thread/row)",
-          0.9387,
-          36.0,
+          1.3354,
+          25.0,
           "4.3e-06"
         ],
         [
           "4096x1024",
           "CUDA optimized (block/row, smem reduce)",
-          0.1418,
-          237.0,
+          0.1528,
+          220.0,
           "1.4e-06"
         ],
         [
           "4096x1024",
           "torch.compile",
-          0.1491,
-          225.0,
+          0.2021,
+          166.0,
           "9.5e-07"
         ],
         [
           "16384x1024",
           "torch eager (reference)",
-          1.955,
-          69.0,
+          2.89,
+          46.0,
           "0.0e+00"
         ],
         [
           "16384x1024",
           "CUDA naive (1 thread/row)",
-          3.9253,
-          34.0,
+          4.4089,
+          30.0,
           "4.3e-06"
         ],
         [
           "16384x1024",
           "CUDA optimized (block/row, smem reduce)",
-          0.5451,
-          246.0,
+          0.6015,
+          223.0,
           "9.5e-07"
         ],
         [
           "16384x1024",
           "torch.compile",
-          0.5802,
-          231.0,
+          0.6763,
+          198.0,
           "9.5e-07"
         ],
         [
           "4096x4096",
           "torch eager (reference)",
-          1.9513,
-          69.0,
+          2.4186,
+          55.0,
           "0.0e+00"
         ],
         [
           "4096x4096",
           "CUDA naive (1 thread/row)",
-          3.654,
-          37.0,
+          4.2933,
+          31.0,
           "1.0e-05"
         ],
         [
           "4096x4096",
           "CUDA optimized (block/row, smem reduce)",
-          0.6761,
-          199.0,
+          1.0684,
+          126.0,
           "9.5e-07"
         ],
         [
           "4096x4096",
           "torch.compile",
-          0.5495,
-          244.0,
+          0.8094,
+          166.0,
           "1.4e-06"
         ],
         [
           "16M floats",
           "torch a+b",
-          0.8316,
-          242.0,
+          1.224,
+          164.0,
           "0"
         ],
         [
           "16M floats",
           "CUDA vector_add",
-          0.7727,
-          261.0,
+          0.9754,
+          206.0,
           "0.0e+00"
         ]
       ],
       "note": "GB/s is effective bandwidth; compare with the GPU's peak (e.g. T4 320 GB/s).",
-      "seconds": 18.5
+      "seconds": 21.4
+    },
+    "decode_overhead": {
+      "status": "ok",
+      "title": "Decode overhead: dynamic KV cache vs static cache vs static cache + CUDA graph",
+      "columns": [
+        "model",
+        "batch",
+        "new tokens",
+        "dynamic tok/s",
+        "static tok/s",
+        "static+graph tok/s",
+        "graph vs dynamic",
+        "dynamic ms/step",
+        "graph ms/step",
+        "floor ms/step",
+        "graph/floor",
+        "identical output"
+      ],
+      "rows": [
+        [
+          "tiny",
+          1,
+          64,
+          326.0,
+          330.0,
+          1414.0,
+          4.34,
+          3.066,
+          0.707,
+          0.011,
+          64.2,
+          "yes"
+        ],
+        [
+          "tiny",
+          1,
+          112,
+          278.0,
+          246.0,
+          1757.0,
+          6.32,
+          3.599,
+          0.569,
+          0.012,
+          49.0,
+          "yes"
+        ],
+        [
+          "tiny",
+          8,
+          112,
+          2752.0,
+          2972.0,
+          11651.0,
+          4.23,
+          2.907,
+          0.687,
+          0.022,
+          30.5,
+          "yes"
+        ],
+        [
+          "small",
+          1,
+          64,
+          284.0,
+          245.0,
+          1021.0,
+          3.59,
+          3.52,
+          0.979,
+          0.138,
+          7.1,
+          "yes"
+        ],
+        [
+          "small",
+          1,
+          112,
+          224.0,
+          241.0,
+          1265.0,
+          5.66,
+          4.473,
+          0.79,
+          0.141,
+          5.6,
+          "yes"
+        ],
+        [
+          "small",
+          8,
+          112,
+          2344.0,
+          2211.0,
+          7056.0,
+          3.01,
+          3.412,
+          1.134,
+          0.189,
+          6.0,
+          "yes"
+        ]
+      ],
+      "note": "Static cache is sized to prompt+new tokens (a server would round up to a bucket) and attends over all of it with a mask; the CUDA graph replays the whole step with one launch. ms/step includes the one-off prefill spread over the new tokens. Floor = max(bytes/bandwidth, FLOPs/peak) from src/roofline.py (published datasheet peaks; 'n/a' where no spec is listed). 'graph/floor' = how many times slower than the floor the graph variant is.",
+      "seconds": 30.3
     }
   }
 }

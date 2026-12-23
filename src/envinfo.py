@@ -39,6 +39,12 @@ def file_sha256(path: str) -> str:
     return h.hexdigest()
 
 
+# Paths a benchmark / training run (re)writes. A modification there is the run's own output, not a code change.
+RUN_OUTPUTS = ("benchmarks/results", "benchmarks/RESULTS.md", "README.md", "webapp/evidence.json", "runs", "data")
+DIRTY_STATUS_ARGS = ("status", "--porcelain", "--untracked-files=no", "--", ".",
+                     *(f":(exclude){p}" for p in RUN_OUTPUTS))
+
+
 def _git(*args: str) -> str | None:
     try:
         root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -84,9 +90,9 @@ def collect_environment(device: str | None = None) -> dict:
         "ram_gb": _ram_gb(),
         "device": dev,
         "git_commit": _git("rev-parse", "--short", "HEAD"),
-        # tracked files only: result JSON / data files the run itself writes are untracked and must
-        # not make the fingerprint claim "+local changes" (seen on the first T4 run)
-        "git_dirty": bool(_git("status", "--porcelain", "--untracked-files=no")),
+        # source changes only: files the run itself writes must not make the fingerprint claim "+local
+        # changes" - untracked ones (first T4 run) and re-recorded tracked ones (second T4 run, same label)
+        "git_dirty": bool(_git(*DIRTY_STATUS_ARGS)),
     }
     if dev.startswith("cuda") and torch.cuda.is_available():
         props = torch.cuda.get_device_properties(0)

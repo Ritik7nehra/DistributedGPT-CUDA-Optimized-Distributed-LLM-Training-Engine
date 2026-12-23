@@ -1,0 +1,221 @@
+{
+  "label": "ritiks-macbook-pro-cpu",
+  "timestamp": "2026-12-22T06:39:54-0500",
+  "quick": false,
+  "environment": {
+    "platform": "macOS-27.3-arm64-arm-64bit",
+    "machine": "arm64",
+    "python": "3.12.16",
+    "torch": "2.16.0",
+    "cpu_model": "Apple M6",
+    "cpu_count": 12,
+    "ram_gb": 24.0,
+    "device": "cpu",
+    "git_commit": "0f9f227",
+    "git_dirty": true
+  },
+  "faulttol": {
+    "job": {
+      "world": 2,
+      "steps": 60,
+      "checkpoint_every": 10,
+      "model": {
+        "n_layer": 2,
+        "n_head": 2,
+        "n_embd": 64,
+        "block_size": 32,
+        "vocab": 32
+      },
+      "loss_first": 3.460677146911621,
+      "loss_last": 1.1751854419708252,
+      "baseline_wall_s": 2.769379138946533,
+      "checkpoint_write_ms": 2.7616250154096633
+    },
+    "hang_diagnosis": {
+      "injected_rank": 1,
+      "suspected_ranks": [
+        1
+      ],
+      "detect_latency_s": 3.0054142475128174
+    },
+    "recovery": {
+      "status": "ok",
+      "title": "Failure injection into a 2-rank DDP job (60 steps, checkpoint every 10)",
+      "columns": [
+        "scenario",
+        "injected fault",
+        "detected by",
+        "detection latency s",
+        "resumed at step",
+        "steps recomputed",
+        "detect -> first step of restart s",
+        "restarts",
+        "job wall s",
+        "max |loss diff| vs uninterrupted",
+        "identical curve"
+      ],
+      "rows": [
+        [
+          "rank killed",
+          "SIGKILL rank 1 at step 33",
+          "process exit",
+          0.057,
+          30,
+          3,
+          2.527,
+          1,
+          5.381,
+          "0.0e+00",
+          "yes, exactly"
+        ],
+        [
+          "rank raises",
+          "exception in rank 0 at step 33",
+          "process exit",
+          0.211,
+          30,
+          3,
+          2.516,
+          1,
+          5.505,
+          "0.0e+00",
+          "yes, exactly"
+        ],
+        [
+          "rank hangs (heartbeat)",
+          "rank 1 stops before backward at step 33",
+          "heartbeat timeout",
+          3.005,
+          30,
+          3,
+          2.54,
+          1,
+          8.358,
+          "0.0e+00",
+          "yes, exactly"
+        ],
+        [
+          "rank hangs (timeout backstop)",
+          "same, heartbeats off, collective timeout 8 s",
+          "collective timeout (a peer's error)",
+          8.219,
+          30,
+          3,
+          2.503,
+          1,
+          13.507,
+          "0.0e+00",
+          "yes, exactly"
+        ],
+        [
+          "killed while checkpointing",
+          "rank 0 dies between the two files of the step-39 checkpoint",
+          "process exit",
+          0.025,
+          30,
+          10,
+          2.502,
+          1,
+          5.337,
+          "0.0e+00",
+          "yes, exactly"
+        ],
+        [
+          "two failures",
+          "kill rank 1 at step 15, kill rank 0 at step 55 of the restarted run",
+          "process exit",
+          0.054,
+          10,
+          10,
+          2.502,
+          2,
+          7.928,
+          "0.0e+00",
+          "yes, exactly"
+        ],
+        [
+          "rank killed, 3 ranks",
+          "SIGKILL rank 2 at step 33 (own 3-rank baseline)",
+          "process exit",
+          0.054,
+          30,
+          3,
+          2.901,
+          1,
+          6.799,
+          "2.4e-07",
+          "to float rounding (< 1e-6)"
+        ]
+      ],
+      "note": "Detection latency is measured from the instant the fault fired. 'Steps recomputed' is work the failed attempt had done after its last committed checkpoint. 'Identical curve' compares the per-step global loss of the finished job with an uninterrupted run (data is a function of step and rank; weights and optimizer state come from the checkpoint). With 3 ranks the curves agree to float rounding rather than exactly. Probable cause, not isolated by an experiment: float addition is not associative, a 3-rank ring all-reduce adds in an order that depends on where each element sits in the gradient buffer, and DDP lays that buffer out differently in the first iteration after a restart; a 2-rank sum is commutative, so it is unaffected."
+    },
+    "interval": {
+      "status": "ok",
+      "title": "Checkpoint interval vs work lost to one failure at step 33",
+      "columns": [
+        "checkpoint every N steps",
+        "write time ms (median)",
+        "checkpoints written",
+        "resumed at step",
+        "steps recomputed",
+        "identical curve"
+      ],
+      "rows": [
+        [
+          5,
+          2.981,
+          12,
+          30,
+          3,
+          "yes, exactly"
+        ],
+        [
+          10,
+          2.979,
+          6,
+          30,
+          3,
+          "yes, exactly"
+        ],
+        [
+          20,
+          2.703,
+          3,
+          20,
+          13,
+          "yes, exactly"
+        ]
+      ],
+      "note": "A shorter interval loses less work per failure and pays the write time more often."
+    },
+    "straggler": {
+      "status": "ok",
+      "title": "Straggler telemetry (per-rank forward time, leave-one-out median, threshold 1.5x for 3 steps)",
+      "columns": [
+        "injected",
+        "normal forward ms (median)",
+        "slow rank's forward ms (median over the window)",
+        "flagged rank",
+        "steps from onset to flag",
+        "recovered at step",
+        "alarms in the uninterrupted baseline",
+        "restarts"
+      ],
+      "rows": [
+        [
+          "rank 1 +60 ms/step, steps 20-35",
+          0.506,
+          71.356,
+          1,
+          3,
+          38,
+          0,
+          0
+        ]
+      ],
+      "note": "Forward time is used because it contains no collective: step time as a whole is the same on every rank, since fast ranks wait for the slow one inside the gradient all-reduce. 'Steps from onset to flag' counts the first slow step as 1."
+    },
+    "seconds": 90.1,
+    "loss_gain": 2.285491704940796
+  }
+}

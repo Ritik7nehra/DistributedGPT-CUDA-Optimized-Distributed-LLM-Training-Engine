@@ -1,0 +1,94 @@
+{
+  "label": "tesla-t4-x1",
+  "timestamp": "2026-12-23T04:34:04+0000",
+  "environment": {
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "python": "3.13.18",
+    "torch": "2.14.1+cu130",
+    "cpu_model": "Intel(R) Xeon(R) CPU @ 2.00GHz",
+    "cpu_count": 2,
+    "ram_gb": 12.7,
+    "device": "cuda",
+    "git_commit": "0f9f227",
+    "git_dirty": false,
+    "gpu_name": "Tesla T4",
+    "gpu_count": 1,
+    "gpu_mem_gb": 14.6,
+    "cuda": "13.0",
+    "cudnn": 92400,
+    "nccl": "2.30.7"
+  },
+  "pytest": {
+    "passed": 190,
+    "failed": 2,
+    "skipped": 3,
+    "errors": 0,
+    "summary": "2 failed, 190 passed, 3 skipped in 94.14s (0:01:34)",
+    "seconds": 97.7,
+    "ok": false
+  },
+  "equivalence": [
+    {
+      "strategy": "ddp",
+      "world": 2,
+      "accum": 1,
+      "backend": "gloo",
+      "steps": 4,
+      "global_batch": 8,
+      "params_compared": 29,
+      "max_abs_param_diff": 5.960464477539063e-08,
+      "tolerance": 1e-05,
+      "passed": true
+    },
+    {
+      "strategy": "ddp",
+      "world": 2,
+      "accum": 2,
+      "backend": "gloo",
+      "steps": 4,
+      "global_batch": 8,
+      "params_compared": 29,
+      "max_abs_param_diff": 5.960464477539063e-08,
+      "tolerance": 1e-05,
+      "passed": true
+    },
+    {
+      "strategy": "fsdp",
+      "world": 2,
+      "accum": 1,
+      "backend": "gloo",
+      "steps": 4,
+      "global_batch": 8,
+      "params_compared": 29,
+      "max_abs_param_diff": 5.960464477539063e-08,
+      "tolerance": 1e-05,
+      "passed": true
+    },
+    {
+      "strategy": "fsdp",
+      "world": 2,
+      "accum": 2,
+      "backend": "gloo",
+      "steps": 4,
+      "global_batch": 8,
+      "params_compared": 29,
+      "max_abs_param_diff": 5.960464477539063e-08,
+      "tolerance": 1e-05,
+      "passed": true
+    },
+    {
+      "strategy": "ddp",
+      "world": 4,
+      "accum": 1,
+      "backend": "gloo",
+      "steps": 4,
+      "global_batch": 8,
+      "params_compared": 29,
+      "max_abs_param_diff": 7.450580596923828e-09,
+      "tolerance": 1e-05,
+      "passed": true
+    }
+  ],
+  "all_passed": false
+}

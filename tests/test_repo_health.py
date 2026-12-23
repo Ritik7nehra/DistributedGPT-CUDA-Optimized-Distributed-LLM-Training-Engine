@@ -97,3 +97,30 @@ def test_untracked_result_files_do_not_mark_the_commit_dirty(tmp_path, monkeypat
     status = next(c for c in calls if c[0] == "status")
     assert "--untracked-files=no" in status
     assert env["git_dirty"] is False
+
+
+def test_rerecording_results_does_not_mark_the_commit_dirty_but_code_changes_do(tmp_path):
+    """Second T4 run: the run overwrote its own *tracked* result files from the previous run and was tagged
+    `+local changes`. Run outputs are excluded; a real source edit still counts."""
+    import subprocess
+
+    import envinfo
+
+    def git(*a):
+        return subprocess.run(["git", "-C", str(tmp_path), *a], capture_output=True, text=True, check=True).stdout
+
+    git("init", "-q")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "t")
+    for rel in ("benchmarks/results/a.json", "runs/x/summary.json", "README.md", "src/model.py"):
+        f = tmp_path / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("1")
+    git("add", "-A")
+    git("commit", "-q", "-m", "init")
+    assert git(*envinfo.DIRTY_STATUS_ARGS).strip() == ""
+    for rel in ("benchmarks/results/a.json", "runs/x/summary.json", "README.md"):
+        (tmp_path / rel).write_text("2")
+    assert git(*envinfo.DIRTY_STATUS_ARGS).strip() == ""          # re-recorded outputs: still clean
+    (tmp_path / "src/model.py").write_text("2")
+    assert "src/model.py" in git(*envinfo.DIRTY_STATUS_ARGS)       # a code edit: dirty
