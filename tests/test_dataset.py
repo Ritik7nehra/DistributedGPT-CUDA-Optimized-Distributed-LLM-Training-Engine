@@ -10,8 +10,8 @@ def test_len_matches_formula():
     data=torch.arange(100); assert len(TextDataset(data,10))==90
 
 def test_too_short_raises():
-    try: TextDataset(torch.arange(5),10); assert False
-    except ValueError: pass
+    with pytest.raises(ValueError):
+        TextDataset(torch.arange(5), 10)
 
 def test_load_dataset_splits(tmp_path):
     p=tmp_path/"corpus.txt"; p.write_text("the quick brown fox "*50,encoding="utf-8")

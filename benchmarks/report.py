@@ -32,6 +32,11 @@ def hw(env):
     return f"{cpu} (MPS GPU)" if env.get("device") == "mps" else cpu
 
 
+def chip(env):
+    """The machine itself (GPU model, else CPU model), without the device suffix ``hw`` adds for MPS."""
+    return env.get("gpu_name") or env.get("cpu_model") or env["platform"]
+
+
 def env_line(env):
     extra = f", {env['gpu_count']} GPU(s), CUDA {env.get('cuda')}, NCCL {env.get('nccl')}" if env.get("gpu_name") else ""
     commit = f", commit `{env.get('git_commit')}`" + (" (+local changes)" if env.get("git_dirty") else "")
@@ -143,18 +148,34 @@ def build_evidence(perf, verif):
     return ev
 
 
+def best_training_row(rows):
+    """(fastest, fp32) 'SDPA + LayerNorm' rows of the largest model, i.e. what ``train.py`` would pick.
+
+    The fp32 row is returned too so the headline can say how much mixed precision bought. The RMSNorm
+    rows are left out on purpose: the recorded numbers show LayerNorm is the faster default.
+    """
+    cand = [x for x in rows if str(x[1]).startswith("SDPA + LayerNorm") and isinstance(x[3], (int, float))]
+    if not cand:
+        return None
+    mine = [x for x in cand if x[0] == cand[-1][0]]  # rows are written smallest model first
+    fp32 = next((x for x in mine if x[1] == "SDPA + LayerNorm"), mine[0])
+    return max(mine, key=lambda x: x[3]), fp32
+
+
 def build_headline(perf, verif, studies, runs=()):
     """The short results table embedded in README.md (all values looked up, none typed)."""
     name = lambda r: hw(r["environment"])  # noqa: E731
     rows = []
-    if verif:
-        v = verif[0]
+    for v in verif:  # one pair of rows per recorded machine: the failures of one must not hide behind the passes of another
         pt, eq = v["pytest"], v["equivalence"]
-        rows.append(["Test suite", f"**{pt['passed']} passed**, {pt['failed']} failed, {pt['skipped']} skipped "
-                                   f"(skipped = GPU-only tests)"])
-        rows.append(["DDP / FSDP2 = single process", f"max parameter difference **{max(e['max_abs_param_diff'] for e in eq):.1e}** "
-                     f"over {len(eq)} configurations (up to {max(e['world'] for e in eq)} ranks, with gradient accumulation; "
-                     f"{eq[0]['backend']})"])
+        failed = f"**{pt['failed']} failed**" if pt["failed"] else "0 failed"
+        where = f"commit `{v['environment'].get('git_commit')}`" + (", local changes" if v["environment"].get("git_dirty") else "")
+        detail = " - listed in [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md)" if pt["failed"] else ""
+        rows.append([f"Test suite ({chip(v['environment'])})", f"**{pt['passed']} passed**, {failed}, {pt['skipped']} skipped "
+                                                f"(skipped = tests that need hardware this machine lacks; {where}){detail}"])
+        rows.append([f"DDP / FSDP2 = single process ({chip(v['environment'])})",
+                     f"max parameter difference **{max(e['max_abs_param_diff'] for e in eq):.1e}** over {len(eq)} "
+                     f"configurations (up to {max(e['world'] for e in eq)} ranks, with gradient accumulation; {eq[0]['backend']})"])
     for st in studies:
         s_ = st["study"]
         base = s_["variants"].get("baseline (LayerNorm, SDPA attention)")
@@ -162,7 +183,7 @@ def build_headline(perf, verif, studies, runs=()):
             b = s_["baselines"]
             rows.append(["Language-model quality", f"val loss **{base['mean']:.3f} +- {base['std']:.3f}** nats/char "
                          f"({base['bits_per_char_mean']:.2f} bits/char, {len(s_['seeds'])} seeds, {s_['steps']} steps) vs "
-                         f"unigram {b['unigram_nats']:.2f} and bigram {b['bigram_nats']:.2f}"])
+                         f"unigram {b['unigram_nats']:.2f} and bigram {b['bigram_nats']:.2f} ({name(st)})"])
         break
     for r in perf:  # decode speedup per device: it is a CPU win and, on a small GPU, mostly not
         dec = r["suites"].get("decode")
@@ -178,15 +199,18 @@ def build_headline(perf, verif, studies, runs=()):
         if att and att["status"] == "ok":
             last = att["rows"][-1]
             rows.append([f"SDPA attention ({r['environment']['device']})", f"{last[3]}x vs explicit softmax at T={last[0]}; "
-                                                                            f"max |diff| {last[4]}"])
+                                                                            f"max |diff| {last[4]} ({name(r)})"])
     for r in perf:
         t = r["suites"].get("train")
         if t and t["status"] == "ok":
-            sdpa = [x for x in t["rows"] if x[1] == "SDPA + LayerNorm" and isinstance(x[3], (int, float))]
-            if sdpa:
-                big = sdpa[-1]
-                rows.append([f"Training throughput ({r['environment']['device']})",
-                             f"{big[3]:,.0f} tokens/s ({big[0]} model, {name(r)})"])
+            best = best_training_row(t["rows"])
+            if best:
+                big, fp32 = best
+                amp = big[1][len("SDPA + LayerNorm"):].strip(" +") or "fp32"
+                text = f"{big[3]:,.0f} tokens/s ({big[0]} model, {amp}, {name(r)})"
+                if fp32 is not big:
+                    text += f"; {big[3] / fp32[3]:.1f}x the fp32 run of the same model ({fp32[3]:,.0f} tokens/s)"
+                rows.append([f"Training throughput ({r['environment']['device']})", text])
         p = r["suites"].get("precision")
         if p and p["status"] == "ok":
             ms = {x[0]: x[1] for x in p["rows"] if isinstance(x[1], (int, float))}
@@ -201,7 +225,7 @@ def build_headline(perf, verif, studies, runs=()):
                         text += f"; fp16 autocast is {ms['fp32'] / ms['fp16 autocast']:.1f}x faster, which train.py now selects"
                 else:
                     text = f"{1 / ratio:.0f}x **slower** (so AMP is off on CPU)"
-                rows.append([f"bf16 autocast matmul ({dev})", text])
+                rows.append([f"bf16 autocast matmul ({dev})", f"{text} ({name(r)})"])
     for r in perf:
         ks = kernel_summary(r)
         if ks:
@@ -222,13 +246,18 @@ def build_headline(perf, verif, studies, runs=()):
                          f"{run['tokens_per_sec']:,.0f} tokens/s{mfu}, {run['params'] / 1e6:.1f}M params, {run['steps']} steps, "
                          f"val loss {run['final_val_loss']:.3f} ({amp_label(run)} autocast, "
                          f"{name({'environment': env})})"])
-    envs = {}
-    for r in list(verif) + list(perf):
-        envs.setdefault(hw(r["environment"]), r["environment"])
-    head = ("Recorded on: " + "; ".join(f"**{h}** (PyTorch {e['torch']}, commit `{e.get('git_commit')}`)"
-                                        for h, e in envs.items()) +
-            ". Each row names the hardware it was measured on; full tables are in "
-            "[`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).") if envs else ""
+    machines = {}  # one entry per physical machine: its devices, PyTorch version and every commit it was measured at
+    for r in list(verif) + list(perf) + list(runs):
+        e = r["environment"]
+        m = machines.setdefault(chip(e), {"devices": [], "torch": [], "commits": []})
+        for key, val in (("devices", e.get("device")), ("torch", e.get("torch")), ("commits", e.get("git_commit"))):
+            if val and val not in m[key]:
+                m[key].append(val)
+    head = ("Recorded on: " + "; ".join(
+        f"**{c}** ({'/'.join(m['devices'])}; PyTorch {'/'.join(m['torch'])}; commit "
+        + ", ".join(f"`{x}`" for x in m["commits"]) + ")" for c, m in machines.items()) +
+        ". Each row names the hardware it was measured on; full tables are in "
+        "[`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).") if machines else ""
     return head + "\n\n" + md_table(["Area", "Result"], rows) if rows else ""
 
 

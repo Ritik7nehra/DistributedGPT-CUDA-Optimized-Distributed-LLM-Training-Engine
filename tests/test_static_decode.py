@@ -67,3 +67,15 @@ def test_cuda_graph_decoding_equals_dynamic_cache_on_gpu():
     assert d.graph is not None
     assert torch.equal(d.generate(prompt, 40), expected)
     assert torch.equal(d.generate(prompt, 40), expected)  # replay twice: state is reset, graph reusable
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a CUDA GPU")
+def test_cuda_graph_decoding_with_the_rmsnorm_kernel_on_gpu():
+    """Capturing a graph launches the custom kernel on the capture stream; a launch on the default stream fails there."""
+    m = model(norm="rmsnorm").cuda()
+    prompt = torch.randint(0, 96, (2, 8), device="cuda")
+    expected = m.generate(prompt, 30, temperature=0, use_cache=True)
+    d = StaticDecoder(m, 2, max_len=48)
+    assert d.graph is not None
+    assert torch.equal(d.generate(prompt, 30), expected)

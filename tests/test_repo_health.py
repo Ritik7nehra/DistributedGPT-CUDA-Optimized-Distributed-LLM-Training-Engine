@@ -124,3 +124,24 @@ def test_rerecording_results_does_not_mark_the_commit_dirty_but_code_changes_do(
     assert git(*envinfo.DIRTY_STATUS_ARGS).strip() == ""          # re-recorded outputs: still clean
     (tmp_path / "src/model.py").write_text("2")
     assert "src/model.py" in git(*envinfo.DIRTY_STATUS_ARGS)       # a code edit: dirty
+
+
+def test_docker_build_skips_the_multi_process_timing_sensitive_tests():
+    """The Dockerfile runs `pytest -m "not slow"`; the tests that start several processes must be marked slow."""
+    docker = open(os.path.join(ROOT, "Dockerfile"), encoding="utf-8").read()
+    assert 'pytest -q -m "not slow"' in docker
+    must_be_slow = [
+        "test_baseline_trains_and_raises_no_false_alarm", "test_crashes_restart_from_the_last_checkpoint",
+        "test_a_hung_rank_is_found_by_heartbeats_and_named", "test_the_collective_timeout_is_a_backstop",
+        "test_a_straggler_is_flagged_while_training_continues", "test_repeated_failures_are_survived",
+        "test_rl_loop_completes_and_accounts_for_every_sample", "test_async_bound_on_staleness_is_respected",
+        "test_data_parallel_learner_runs_the_loop", "test_weight_store_publishes_versions",
+        "test_perfmodel_benchmark_quick_run", "test_ddp_matches_single_process", "test_fsdp_matches_single_process",
+    ]
+    out = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-m", "not slow", "-p", "no:cacheprovider",
+                          "tests/test_fault_tolerance.py", "tests/test_rl.py", "tests/test_perfmodel.py", "tests/test_engine.py"],
+                         cwd=ROOT, capture_output=True, text=True).stdout
+    collected = [ln for ln in out.splitlines() if "::" in ln]
+    assert collected, out  # the other tests in those files are still collected
+    leaked = [n for n in must_be_slow if any(n in ln for ln in collected)]
+    assert not leaked, f"not marked slow, so a docker build would run them: {leaked}"

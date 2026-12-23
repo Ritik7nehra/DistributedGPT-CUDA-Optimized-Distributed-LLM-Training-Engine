@@ -7,27 +7,47 @@ Transformer, DDP and FSDP2 training, custom CUDA kernels, benchmarks, SLURM jobs
 KV-cache inference service. **Every claim here is backed by a test or a recorded measurement —
 and what could not be measured is stated, not estimated.**
 
+**Contents:** [Quick start](#quick-start) · [Verified results](#verified-results) · [What's in the box](#whats-in-the-box) · [CUDA results](#cuda-results-nvidia-gpu) · [LLM serving](#llm-serving-engine) · [Performance model](#distributed-performance-model) · [Fault tolerance](#fault-tolerance) · [RL loop](#rl-post-training-loop) · [Distributed training](#distributed-training) · [Custom CUDA kernels](#custom-cuda-kernels) · [Inference API](#inference-api) · [Layout](#repository-layout) · [License](#license)
+
+## Quick start
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python scripts/prepare_data.py                       # offline corpus -> data/input.txt (prints its sha256)
+python src/train.py --data data/input.txt --config configs/tiny.yaml     # CPU / MPS / CUDA auto-detected
+python src/generate.py --checkpoint checkpoints/ckpt.pt --prompt "def " --max-new-tokens 200
+pytest tests/ -q
+```
+
+`--set model.norm=rmsnorm --set model.flash=false` override any config value; `--seed`, `--resume`,
+`--compile` and `--peak-tflops` (for MFU) are supported. Every run writes `summary.json`
+(config, environment, corpus hash, val loss / perplexity / bits-per-char, tokens/s, MFU, peak memory).
+To train on public text instead: `python scripts/prepare_data.py --source shakespeare` (downloads ~1 MB).
+
 ## Verified results
 
 <!-- RESULTS:START -->
-Recorded on: **Apple M6 (MPS GPU)** (PyTorch 2.16.0, commit `d08db83`); **Tesla T4** (PyTorch 2.14.1+cu130, commit `0f9f227`); **Apple M6** (PyTorch 2.16.0, commit `d08db83`). Each row names the hardware it was measured on; full tables are in [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
+Recorded on: **Apple M6** (mps/cpu; PyTorch 2.16.0; commit `5c4629b`); **Tesla T4** (cuda; PyTorch 2.14.1+cu130; commit `0f9f227`). Each row names the hardware it was measured on; full tables are in [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md).
 
 | Area | Result |
 |---|---|
-| Test suite | **128 passed**, 0 failed, 9 skipped (skipped = GPU-only tests) |
-| DDP / FSDP2 = single process | max parameter difference **7.5e-09** over 5 configurations (up to 4 ranks, with gradient accumulation; gloo) |
-| Language-model quality | val loss **2.111 +- 0.008** nats/char (3.05 bits/char, 3 seeds, 1500 steps) vs unigram 3.19 and bigram 2.47 |
-| KV-cache decoding (CPU) | **1.57x - 9.8x** vs recomputing, output identical in 6/6 configurations (Apple M6) |
+| Test suite (Apple M6) | **324 passed**, 0 failed, 14 skipped (skipped = tests that need hardware this machine lacks; commit `5c4629b`) |
+| DDP / FSDP2 = single process (Apple M6) | max parameter difference **7.5e-09** over 5 configurations (up to 4 ranks, with gradient accumulation; gloo) |
+| Test suite (Tesla T4) | **190 passed**, **2 failed**, 3 skipped (skipped = tests that need hardware this machine lacks; commit `0f9f227`) - listed in [`benchmarks/RESULTS.md`](benchmarks/RESULTS.md) |
+| DDP / FSDP2 = single process (Tesla T4) | max parameter difference **6.0e-08** over 5 configurations (up to 4 ranks, with gradient accumulation; gloo) |
+| Language-model quality | val loss **2.111 +- 0.008** nats/char (3.05 bits/char, 3 seeds, 1500 steps) vs unigram 3.19 and bigram 2.47 (Apple M6 (MPS GPU)) |
+| KV-cache decoding (CPU) | **1.56x - 9.7x** vs recomputing, output identical in 6/6 configurations (Apple M6) |
 | KV-cache decoding (GPU) | **0.91x - 1.6x** vs recomputing, output identical in 6/6 configurations (Tesla T4) - **slower than recomputing in some configurations** (see the decode table in RESULTS.md) |
-| SDPA attention (cpu) | 1.1x vs explicit softmax at T=512; max \|diff\| 2.1e-07 |
-| SDPA attention (mps) | 1.2x vs explicit softmax at T=512; max \|diff\| 2.4e-07 |
-| SDPA attention (cuda) | 1.35x vs explicit softmax at T=512; max \|diff\| 3.0e-07 |
-| Training throughput (cpu) | 10,112 tokens/s (small model, Apple M6) |
-| bf16 autocast matmul (cpu) | 435x **slower** (so AMP is off on CPU) |
-| Training throughput (mps) | 41,849 tokens/s (small model, Apple M6 (MPS GPU)) |
-| bf16 autocast matmul (mps) | 3.3x faster than fp32 |
-| Training throughput (cuda) | 5,560 tokens/s (medium model, Tesla T4) |
-| bf16 autocast matmul (cuda) | 1.8x **slower** than fp32 (this GPU has no native bf16); fp16 autocast is 5.1x faster, which train.py now selects |
+| SDPA attention (cpu) | 1.1x vs explicit softmax at T=512; max \|diff\| 2.1e-07 (Apple M6) |
+| SDPA attention (mps) | 1.2x vs explicit softmax at T=512; max \|diff\| 2.4e-07 (Apple M6 (MPS GPU)) |
+| SDPA attention (cuda) | 1.35x vs explicit softmax at T=512; max \|diff\| 3.0e-07 (Tesla T4) |
+| Training throughput (cpu) | 9,995 tokens/s (small model, fp32, Apple M6) |
+| bf16 autocast matmul (cpu) | 435x **slower** (so AMP is off on CPU) (Apple M6) |
+| Training throughput (mps) | 73,549 tokens/s (small model, bf16, Apple M6 (MPS GPU)); 1.8x the fp32 run of the same model (41,583 tokens/s) |
+| bf16 autocast matmul (mps) | 3.3x faster than fp32 (Apple M6 (MPS GPU)) |
+| Training throughput (cuda) | 22,763 tokens/s (medium model, fp16, Tesla T4); 4.1x the fp32 run of the same model (5,560 tokens/s) |
+| bf16 autocast matmul (cuda) | 1.8x **slower** than fp32 (this GPU has no native bf16); fp16 autocast is 5.1x faster, which train.py now selects (Tesla T4) |
 | Custom CUDA RMSNorm kernel | **2.3x - 5.6x** faster than PyTorch eager across 3 shapes (best 223 GB/s = 70% of the 320 GB/s peak, fp32, max \|err\| 1e-06, Tesla T4); **0.76x - 1.32x** vs `torch.compile` (>1 = kernel faster); forward pass only |
 | Single-GPU training run (cuda) | 114,907 tokens/s, MFU 12.6%, 10.8M params, 1000 steps, val loss 1.652 (float16 autocast, Tesla T4) |
 <!-- RESULTS:END -->
@@ -46,6 +66,23 @@ them). The DDP / FSDP2 equivalence checks passed (Gloo; with one GPU there is no
 ignores those. **Still not measured:** NCCL scaling and FSDP memory savings (they need 2+ GPUs). One command records
 everything: `bash scripts/gpu_verify.sh`
 ([`docs/GPU_VERIFICATION.md`](docs/GPU_VERIFICATION.md) — Kaggle's 2×T4 or the Colab notebook).
+
+## What's in the box
+
+| Phase | Capability | Implementation | How it is verified |
+|---|---|---|---|
+| 1 | GPT baseline | char tokenizer, vectorised dataset, causal attention (SDPA or explicit), LayerNorm/RMSNorm, tied embeddings | unit tests; multi-seed study vs unigram/bigram baselines |
+| 2 | Multi-GPU DDP | `train(strategy="ddp")`, gradient accumulation with `no_sync` | **params equal a single process** after 4 steps (`verify_equivalence.py`) |
+| 3 | FSDP2 | `fully_shard` per block, activation checkpointing, full-state-dict checkpoints | same equivalence check; memory benchmark needs GPUs |
+| 4 | Custom CUDA | vector-add + RMSNorm kernels, autograd wrapper, PyTorch fallback | analytic backward `gradcheck`ed on CPU; kernel correctness tests run on GPU |
+| 5 | Benchmarks | warmup + sync + repeats, JSON results with hardware fingerprint | `benchmarks/run_all.py` → `RESULTS.md` is generated, never hand-edited |
+| 6 | HPC + monitoring | SLURM single/multi-node (DDP or FSDP), JSONL metrics, GPU monitor | CPU launcher `dgpt_dist/launch_local.py` exercises the same code path |
+| 7 | Inference | FastAPI single/batch generation, **KV cache**, weights-only checkpoint loading | cached output ≡ uncached output (tests + benchmark column); API tests |
+
+Highlights beyond the original baseline: real gradient accumulation (it was configured but
+ignored), exact resume (weights + optimizer + RNG), deterministic seeds and a fixed validation
+set, bf16 autocast on CUDA and Apple MPS, fused attention, a single `train_step` shared by every
+strategy so one equivalence test covers them all.
 
 ## CUDA results (NVIDIA GPU)
 
@@ -548,39 +585,6 @@ _Each rank trains its length-sorted share of the batch; the gradient equals the 
 
 _Not measured here: GPU rollout or learner utilization, NCCL or network weight broadcast, a learner sharded with FSDP, and an LLM-scale model. Utilization above is CPU-busy time of small processes sharing one chip; the structure of the effects (idle time from synchronisation, tail rollouts, staleness) is what transfers, not the absolute levels._
 <!-- RL:END -->
-
-## What's in the box
-
-| Phase | Capability | Implementation | How it is verified |
-|---|---|---|---|
-| 1 | GPT baseline | char tokenizer, vectorised dataset, causal attention (SDPA or explicit), LayerNorm/RMSNorm, tied embeddings | unit tests; multi-seed study vs unigram/bigram baselines |
-| 2 | Multi-GPU DDP | `train(strategy="ddp")`, gradient accumulation with `no_sync` | **params equal a single process** after 4 steps (`verify_equivalence.py`) |
-| 3 | FSDP2 | `fully_shard` per block, activation checkpointing, full-state-dict checkpoints | same equivalence check; memory benchmark needs GPUs |
-| 4 | Custom CUDA | vector-add + RMSNorm kernels, autograd wrapper, PyTorch fallback | analytic backward `gradcheck`ed on CPU; kernel correctness tests run on GPU |
-| 5 | Benchmarks | warmup + sync + repeats, JSON results with hardware fingerprint | `benchmarks/run_all.py` → `RESULTS.md` is generated, never hand-edited |
-| 6 | HPC + monitoring | SLURM single/multi-node (DDP or FSDP), JSONL metrics, GPU monitor | CPU launcher `dgpt_dist/launch_local.py` exercises the same code path |
-| 7 | Inference | FastAPI single/batch generation, **KV cache**, weights-only checkpoint loading | cached output ≡ uncached output (tests + benchmark column); API tests |
-
-Highlights beyond the original baseline: real gradient accumulation (it was configured but
-ignored), exact resume (weights + optimizer + RNG), deterministic seeds and a fixed validation
-set, bf16 autocast on CUDA and Apple MPS, fused attention, a single `train_step` shared by every
-strategy so one equivalence test covers them all.
-
-## Quick start
-
-```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python scripts/prepare_data.py                       # offline corpus -> data/input.txt (prints its sha256)
-python src/train.py --data data/input.txt --config configs/tiny.yaml     # CPU / MPS / CUDA auto-detected
-python src/generate.py --checkpoint checkpoints/ckpt.pt --prompt "def " --max-new-tokens 200
-pytest tests/ -q
-```
-
-`--set model.norm=rmsnorm --set model.flash=false` override any config value; `--seed`, `--resume`,
-`--compile` and `--peak-tflops` (for MFU) are supported. Every run writes `summary.json`
-(config, environment, corpus hash, val loss / perplexity / bits-per-char, tokens/s, MFU, peak memory).
-To train on public text instead: `python scripts/prepare_data.py --source shakespeare` (downloads ~1 MB).
 
 ## Distributed training
 

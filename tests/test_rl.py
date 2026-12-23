@@ -196,6 +196,7 @@ def _child_reads(store, q):
     q.put((info["version"], state_checksum(model)))
 
 
+@pytest.mark.slow
 def test_weight_store_publishes_versions_and_a_second_process_sees_the_same_weights():
     ctx = torch.multiprocessing.get_context("spawn")
     learner = tiny()
@@ -227,6 +228,7 @@ def init_model():
     return warm_start(RLConfig(**SMALL))
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("mode", ["sync", "async"])
 def test_rl_loop_completes_and_accounts_for_every_sample(init_model, mode):
     r = run_rl(RLConfig(**{**SMALL, "mode": mode}), init_model)
@@ -242,12 +244,14 @@ def test_rl_loop_completes_and_accounts_for_every_sample(init_model, mode):
         assert r["staleness_max"] <= RLConfig().max_staleness
 
 
+@pytest.mark.slow
 def test_async_bound_on_staleness_is_respected_even_with_a_slow_worker(init_model):
     cfg = RLConfig(**{**SMALL, "mode": "async", "max_staleness": 1, "slow_worker": (0, 4.0), "iterations": 8})
     r = run_rl(cfg, init_model)
     assert r["updates"] == 8 and r["staleness_max"] <= 1
 
 
+@pytest.mark.slow
 def test_data_parallel_learner_runs_the_loop(init_model):
     r = run_rl(RLConfig(**{**SMALL, "learner_world": 2}), init_model)
     assert r["updates"] == SMALL["iterations"] and r["config"]["learner_world"] == 2

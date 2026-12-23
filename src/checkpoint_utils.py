@@ -5,7 +5,11 @@ A checkpoint is *two* files so that serving never has to unpickle arbitrary obje
 * ``ckpt.pt``              - model weights, model config, step and small metadata.
                              Loadable with ``torch.load(..., weights_only=True)``.
 * ``ckpt.pt.train_state``  - optimizer state and RNG state (python / numpy / torch / CUDA),
-                             needed only to resume training exactly.
+                             needed only to resume training exactly. The NumPy RNG state is stored
+                             as a tensor, so this file also loads with ``weights_only=True``.
+                             Files written by older versions (a pickled NumPy array) still load, but
+                             only through the unsafe path and with a warning: resume from your own
+                             checkpoints only, or run ``scripts/convert_checkpoint.py``.
 
 Both are written atomically (``.tmp`` + ``os.replace``).
 """
@@ -14,6 +18,7 @@ from __future__ import annotations
 
 import os
 import random
+import warnings
 from dataclasses import asdict, is_dataclass
 from typing import Any
 
@@ -21,6 +26,29 @@ import numpy as np
 import torch
 
 TRAIN_STATE_SUFFIX = ".train_state"
+
+
+def _numpy_state_to_safe(state: tuple) -> tuple:
+    """``np.random.get_state()`` with its uint32 key array as an int64 tensor (plain-data pickle)."""
+    name, keys, pos, has_gauss, cached = state
+    return (name, torch.from_numpy(np.asarray(keys).astype(np.int64)), int(pos), int(has_gauss), float(cached))
+
+
+def _numpy_state_from_saved(state: tuple) -> tuple:
+    name, keys, pos, has_gauss, cached = state
+    if isinstance(keys, torch.Tensor):  # current format; older files hold the ndarray itself
+        keys = keys.numpy().astype(np.uint32)
+    return (name, keys, pos, has_gauss, cached)
+
+
+def _load_train_state(path: str, map_location: str) -> dict:
+    try:
+        return torch.load(path, map_location=map_location, weights_only=True)
+    except Exception:  # an older file with a pickled ndarray: fall back, loudly
+        warnings.warn(
+            f"{path} was written by an older version and can only be loaded by unpickling arbitrary objects. "
+            "Only resume from checkpoints you created yourself.", stacklevel=3)
+        return torch.load(path, map_location=map_location, weights_only=False)
 
 
 def _atomic_save(obj: Any, path: str) -> None:
@@ -52,7 +80,7 @@ def save_checkpoint(
             "optimizer": optimizer.state_dict(),
             "rng_state": {
                 "python": random.getstate(),
-                "numpy": np.random.get_state(),
+                "numpy": _numpy_state_to_safe(np.random.get_state()),
                 "torch": torch.get_rng_state(),
                 "torch_cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
             },
@@ -73,13 +101,12 @@ def load_checkpoint(
 
     state_path = path + TRAIN_STATE_SUFFIX
     if optimizer is not None and os.path.exists(state_path):
-        # Trusted, locally produced file: contains numpy/python RNG objects, so full unpickle.
-        state = torch.load(state_path, map_location=map_location, weights_only=False)
+        state = _load_train_state(state_path, map_location)
         optimizer.load_state_dict(state["optimizer"])
         if restore_rng and state.get("rng_state"):
             rng = state["rng_state"]
             random.setstate(rng["python"])
-            np.random.set_state(rng["numpy"])
+            np.random.set_state(_numpy_state_from_saved(rng["numpy"]))
             torch.set_rng_state(rng["torch"].cpu())
             if rng.get("torch_cuda") is not None and torch.cuda.is_available():
                 torch.cuda.set_rng_state_all([s.cpu() for s in rng["torch_cuda"]])

@@ -177,11 +177,13 @@ def baseline(tmp_path_factory):
     return r
 
 
+@pytest.mark.slow
 def test_baseline_trains_and_raises_no_false_alarm(baseline):
     assert baseline["curve"][-1] < baseline["curve"][0] - 0.5  # it really learns
     assert baseline["straggler_events"] == [] and baseline["recomputed_steps"] == 0
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("fault, resumed_at", [
     (Fault("kill", rank=1, step=9), 8),                  # last commit covered steps 0..7
     (Fault("exception", rank=0, step=6), 4),
@@ -198,6 +200,7 @@ def test_crashes_restart_from_the_last_checkpoint_and_reproduce_the_uninterrupte
     assert r["recomputed_steps"] >= 1
 
 
+@pytest.mark.slow
 def test_a_hung_rank_is_found_by_heartbeats_and_named(tmp_path, baseline):
     r = run(tmp_path, "hang", [Fault("hang", rank=1, step=9)], hb_timeout=2.5)
     first = r["attempts"][0]
@@ -206,6 +209,7 @@ def test_a_hung_rank_is_found_by_heartbeats_and_named(tmp_path, baseline):
     assert r["completed"] and r["curve"] == baseline["curve"]
 
 
+@pytest.mark.slow
 def test_the_collective_timeout_is_a_backstop_when_heartbeats_are_off(tmp_path, baseline):
     cfg = FTConfig(world=2, steps=16, ckpt_every=4, collective_timeout_s=4.0)
     r = run(tmp_path, "backstop", [Fault("hang", rank=1, step=9)], cfg=cfg, hb_timeout=None)
@@ -214,6 +218,7 @@ def test_the_collective_timeout_is_a_backstop_when_heartbeats_are_off(tmp_path, 
     assert r["completed"] and r["curve"] == baseline["curve"]
 
 
+@pytest.mark.slow
 def test_a_straggler_is_flagged_while_training_continues(tmp_path, baseline):
     r = run(tmp_path, "slow", [Fault("slow", rank=1, step=4, until_step=10, seconds=0.05)])
     assert r["completed"] and r["restarts"] == 0 and r["curve"] == baseline["curve"]  # slowness does not change results
@@ -224,6 +229,7 @@ def test_a_straggler_is_flagged_while_training_continues(tmp_path, baseline):
     assert any(e["event"] == "recovered" and e["step"] > 10 for e in ev)  # and it is released after the slowdown ends
 
 
+@pytest.mark.slow
 def test_repeated_failures_are_survived_and_a_failure_budget_is_enforced(tmp_path, baseline):
     r = run(tmp_path, "twice", [Fault("kill", 1, 5), Fault("kill", 0, 13, attempt=1)])
     assert r["completed"] and r["restarts"] == 2 and r["curve"] == baseline["curve"]

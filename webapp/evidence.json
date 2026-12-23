@@ -4,9 +4,9 @@
     "model": "small",
     "batch": 1,
     "new_tokens": 192,
-    "no_cache_tps": 300.0,
-    "cache_tps": 1460.0,
-    "speedup": 4.86,
+    "no_cache_tps": 298.0,
+    "cache_tps": 1474.0,
+    "speedup": 4.94,
     "others": [
       {
         "hardware": "Tesla T4 (cuda)",
@@ -55,11 +55,11 @@
     "bars": [
       [
         "fp32",
-        41849.0
+        41583.0
       ],
       [
         "bf16",
-        74497.0
+        73549.0
       ]
     ]
   }

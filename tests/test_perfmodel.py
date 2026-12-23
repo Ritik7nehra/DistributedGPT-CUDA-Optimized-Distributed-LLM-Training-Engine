@@ -114,6 +114,7 @@ def test_activation_model_scales_as_expected():
 
 
 # ----------------------------------------------------------------------------- real processes (Gloo on CPU)
+@pytest.mark.slow
 def test_perfmodel_benchmark_quick_run_is_internally_consistent():
     """Runs real collectives and real DDP/FSDP steps. Timing-dependent numbers are only checked for sanity;
     the memory accounting is exact and is asserted exactly."""

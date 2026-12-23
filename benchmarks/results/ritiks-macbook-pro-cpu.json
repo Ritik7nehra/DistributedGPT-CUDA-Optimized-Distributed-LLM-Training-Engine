@@ -1,6 +1,6 @@
 {
   "label": "ritiks-macbook-pro-cpu",
-  "timestamp": "2026-12-21T23:30:26-0500",
+  "timestamp": "2026-12-23T01:31:03-0500",
   "quick": false,
   "environment": {
     "platform": "macOS-27.3-arm64-arm-64bit",
@@ -11,8 +11,8 @@
     "cpu_count": 12,
     "ram_gb": 24.0,
     "device": "cpu",
-    "git_commit": "d08db83",
-    "git_dirty": true
+    "git_commit": "5c4629b",
+    "git_dirty": false
   },
   "suites": {
     "attention": {
@@ -28,28 +28,28 @@
       "rows": [
         [
           128,
-          2.196,
-          2.258,
-          0.97,
+          2.183,
+          2.178,
+          1.0,
           "2.1e-07"
         ],
         [
           256,
-          5.24,
-          4.945,
-          1.06,
+          5.238,
+          5.009,
+          1.05,
           "2.4e-07"
         ],
         [
           512,
-          16.995,
-          15.515,
+          17.053,
+          15.498,
           1.1,
           "2.1e-07"
         ]
       ],
       "note": "manual = explicit softmax(QK^T)V with a mask; SDPA = F.scaled_dot_product_attention.",
-      "seconds": 2.5
+      "seconds": 2.6
     },
     "norm": {
       "status": "ok",
@@ -63,21 +63,21 @@
       "rows": [
         [
           "LayerNorm",
-          0.214,
-          78.3,
-          0.918
+          0.218,
+          77.1,
+          0.934
         ],
         [
           "RMSNorm (reference math)",
-          0.259,
-          64.9,
-          1.404
+          0.26,
+          64.7,
+          1.42
         ],
         [
           "RMSNorm (ops.rmsnorm: CUDA kernel if available)",
-          0.26,
-          64.6,
-          1.435
+          0.262,
+          64.1,
+          1.446
         ]
       ],
       "note": "GB/s = (read+write bytes)/time; compare with the device's peak memory bandwidth.",
@@ -100,18 +100,18 @@
           "tiny",
           1,
           64,
-          2236.0,
-          5589.0,
-          2.5,
+          2243.0,
+          5527.0,
+          2.46,
           "yes"
         ],
         [
           "tiny",
           1,
           192,
-          1519.0,
-          2386.0,
-          1.57,
+          1529.0,
+          2381.0,
+          1.56,
           "yes"
         ],
         [
@@ -119,40 +119,40 @@
           8,
           192,
           2989.0,
-          4853.0,
-          1.62,
+          4859.0,
+          1.63,
           "yes"
         ],
         [
           "small",
           1,
           64,
-          526.0,
-          1636.0,
-          3.11,
+          525.0,
+          1640.0,
+          3.12,
           "yes"
         ],
         [
           "small",
           1,
           192,
-          300.0,
-          1460.0,
-          4.86,
+          298.0,
+          1474.0,
+          4.94,
           "yes"
         ],
         [
           "small",
           8,
           192,
-          452.0,
-          4436.0,
-          9.82,
+          449.0,
+          4329.0,
+          9.65,
           "yes"
         ]
       ],
       "note": "Window is at most block_size; beyond it both paths re-encode the window.",
-      "seconds": 28.9
+      "seconds": 29.2
     },
     "train": {
       "status": "ok",
@@ -162,54 +162,61 @@
         "variant",
         "step ms",
         "tokens/s",
-        "MFU"
+        "MFU",
+        "peak GB"
       ],
       "rows": [
         [
           "tiny",
           "manual attn + LayerNorm",
-          32.0,
-          63950.0,
+          32.5,
+          62992.0,
+          "n/a",
           "n/a"
         ],
         [
           "tiny",
           "SDPA + LayerNorm",
-          32.0,
-          63919.0,
+          32.4,
+          63129.0,
+          "n/a",
           "n/a"
         ],
         [
           "tiny",
           "SDPA + RMSNorm",
-          33.2,
-          61738.0,
+          33.8,
+          60629.0,
+          "n/a",
           "n/a"
         ],
         [
           "small",
           "manual attn + LayerNorm",
-          419.5,
-          9764.0,
+          424.1,
+          9658.0,
+          "n/a",
           "n/a"
         ],
         [
           "small",
           "SDPA + LayerNorm",
-          405.1,
-          10112.0,
+          409.8,
+          9995.0,
+          "n/a",
           "n/a"
         ],
         [
           "small",
           "SDPA + RMSNorm",
-          416.7,
-          9828.0,
+          422.4,
+          9697.0,
+          "n/a",
           "n/a"
         ]
       ],
-      "note": "MFU only where the device's published peak is known (A100/H100/T4/L4).",
-      "seconds": 25.7
+      "note": "MFU only where the device's published peak is known (A100/H100/T4/L4). OOM = did not fit in GPU memory. peak GB = torch.cuda.max_memory_allocated (CUDA only).",
+      "seconds": 26.2
     },
     "data": {
       "status": "ok",
@@ -221,19 +228,19 @@
       "rows": [
         [
           "DataLoader (workers=0)",
-          32415.0
+          32720.0
         ],
         [
           "DataLoader (workers=2)",
-          8664.0
+          9484.0
         ],
         [
           "DataLoader (workers=4)",
-          10329.0
+          10473.0
         ],
         [
           "TextDataset.batch (vectorised, used by train.py)",
-          78460.0
+          77661.0
         ]
       ],
       "note": "Worker start-up is excluded. The old benchmark timed start-up on a tiny in-memory tensor.",
@@ -251,11 +258,11 @@
         [
           "fp32",
           0.16,
-          1.723
+          1.724
         ],
         [
           "bf16 autocast",
-          69.55,
+          69.57,
           0.004
         ]
       ],
@@ -274,25 +281,25 @@
       "rows": [
         [
           1,
-          57349.0,
-          231.0,
+          56709.0,
+          613.0,
           1.0
         ],
         [
           2,
-          78037.0,
-          411.0,
-          0.68
+          76054.0,
+          1009.0,
+          0.671
         ],
         [
           4,
-          97704.0,
-          3911.0,
-          0.426
+          100978.0,
+          1920.0,
+          0.445
         ]
       ],
       "note": "efficiency = tokens/s / (world x single-rank tokens/s). CPU ranks share one chip's cores and memory bandwidth, so this demonstrates the machinery, not GPU scaling.",
-      "seconds": 14.9
+      "seconds": 14.3
     },
     "memory": {
       "status": "skipped",
@@ -305,6 +312,112 @@
       "title": "Custom CUDA kernels vs PyTorch",
       "reason": "needs an NVIDIA GPU and the CUDA toolkit (nvcc)",
       "seconds": 0.0
+    },
+    "decode_overhead": {
+      "status": "ok",
+      "title": "Decode overhead: dynamic KV cache vs static cache vs static cache + CUDA graph",
+      "columns": [
+        "model",
+        "batch",
+        "new tokens",
+        "dynamic tok/s",
+        "static tok/s",
+        "static+graph tok/s",
+        "graph vs dynamic",
+        "dynamic ms/step",
+        "graph ms/step",
+        "floor ms/step",
+        "graph/floor",
+        "identical output"
+      ],
+      "rows": [
+        [
+          "tiny",
+          1,
+          64,
+          5496.0,
+          5198.0,
+          "n/a (no CUDA)",
+          "n/a",
+          0.182,
+          "n/a",
+          "n/a",
+          "n/a",
+          "yes"
+        ],
+        [
+          "tiny",
+          1,
+          112,
+          5170.0,
+          5081.0,
+          "n/a (no CUDA)",
+          "n/a",
+          0.193,
+          "n/a",
+          "n/a",
+          "n/a",
+          "yes"
+        ],
+        [
+          "tiny",
+          8,
+          112,
+          19089.0,
+          22079.0,
+          "n/a (no CUDA)",
+          "n/a",
+          0.419,
+          "n/a",
+          "n/a",
+          "n/a",
+          "yes"
+        ],
+        [
+          "small",
+          1,
+          64,
+          1617.0,
+          1618.0,
+          "n/a (no CUDA)",
+          "n/a",
+          0.618,
+          "n/a",
+          "n/a",
+          "n/a",
+          "yes"
+        ],
+        [
+          "small",
+          1,
+          112,
+          1552.0,
+          1555.0,
+          "n/a (no CUDA)",
+          "n/a",
+          0.644,
+          "n/a",
+          "n/a",
+          "n/a",
+          "yes"
+        ],
+        [
+          "small",
+          8,
+          112,
+          4785.0,
+          5234.0,
+          "n/a (no CUDA)",
+          "n/a",
+          1.672,
+          "n/a",
+          "n/a",
+          "n/a",
+          "yes"
+        ]
+      ],
+      "note": "Static cache is sized to prompt+new tokens (a server would round up to a bucket) and attends over all of it with a mask; the CUDA graph replays the whole step with one launch. ms/step includes the one-off prefill spread over the new tokens. Floor = max(bytes/bandwidth, FLOPs/peak) from src/roofline.py (published datasheet peaks; 'n/a' where no spec is listed). 'graph/floor' = how many times slower than the floor the graph variant is.",
+      "seconds": 4.9
     }
   }
 }

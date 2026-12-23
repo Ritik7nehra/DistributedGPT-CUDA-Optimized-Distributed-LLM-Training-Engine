@@ -183,3 +183,47 @@ def test_rl_section_is_generated_from_the_recorded_json_and_in_sync_with_the_rea
     for r in rl:
         assert all(r["rl"][k]["title"] in section for k in report.RL_KEYS)
     assert "Not measured here" in section and "No RL-loop study" in report.build_rl_section([])
+
+
+def _verification(chip, passed, failed, device="cpu", commit="abc1234"):
+    env = {"platform": "x", "machine": "m", "python": "3.12", "torch": "2.0", "cpu_count": 4, "cpu_model": chip,
+           "device": device, "git_commit": commit}
+    return {"label": chip, "environment": env,
+            "pytest": {"passed": passed, "failed": failed, "skipped": 1, "seconds": 1.0},
+            "equivalence": [{"strategy": "ddp", "world": 2, "accum": 1, "backend": "gloo", "max_abs_param_diff": 1e-9,
+                             "passed": True}]}
+
+
+def test_headline_shows_every_machines_test_result_so_failures_cannot_hide():
+    """The headline used to print only the first verification record (an old Mac run) and hide a GPU run's failures."""
+    old_mac, gpu = _verification("Old Mac", 128, 0), _verification("Big GPU", 190, 2, device="cuda", commit="def5678")
+    head = report.build_headline([], [old_mac, gpu], [], [])
+    assert "Test suite (Old Mac)" in head and "**128 passed**" in head
+    assert "Test suite (Big GPU)" in head and "**190 passed**" in head and "**2 failed**" in head
+    assert "DDP / FSDP2 = single process (Big GPU)" in head
+    assert "`def5678`" in head and "`abc1234`" in head
+
+
+def test_headline_training_throughput_is_the_fastest_layernorm_variant_not_the_fp32_one():
+    rows = [["small", "SDPA + LayerNorm", 10.0, 100.0, "n/a"],
+            ["medium", "manual attn + LayerNorm", "OOM", "OOM", "n/a"],
+            ["medium", "SDPA + LayerNorm", 30.0, 5000.0, "n/a"],
+            ["medium", "SDPA + RMSNorm", 30.0, 5100.0, "n/a"],            # a different norm: not the default, not counted
+            ["medium", "SDPA + LayerNorm + fp16", 8.0, 20000.0, "n/a"]]
+    best, fp32 = report.best_training_row(rows)
+    assert best[1] == "SDPA + LayerNorm + fp16" and fp32[3] == 5000.0
+    rec = {"environment": {"platform": "x", "machine": "m", "python": "3.12", "torch": "2", "cpu_count": 1, "device": "cuda",
+                           "gpu_name": "Some GPU"}, "suites": {"train": {"status": "ok", "rows": rows}}}
+    head = report.build_headline([rec], [], [], [])
+    assert "20,000 tokens/s (medium model, fp16, Some GPU)" in head and "4.0x the fp32 run" in head
+    assert report.best_training_row([["tiny", "SDPA + RMSNorm", 1.0, 1.0, "n/a"]]) is None
+
+
+def test_every_headline_row_names_its_hardware():
+    perf, verif, studies, runs, _ = recorded()
+    head = report.build_headline(perf, verif, studies, runs)
+    rows = [ln for ln in head.splitlines() if ln.startswith("| ") and not ln.startswith(("| Area", "|---"))]
+    assert rows
+    chips = {report.chip(r["environment"]) for r in list(perf) + list(verif) + list(studies) + list(runs)}
+    unnamed = [ln for ln in rows if not any(c in ln for c in chips)]
+    assert not unnamed, unnamed
