@@ -18,6 +18,22 @@ Distributed training vs a single process on identical global batches (4 SGD step
 | FSDP | 2 | 2 | gloo | 7.5e-09 | PASS |
 | DDP | 4 | 1 | gloo | 7.5e-09 | PASS |
 
+**tesla-t4-x1** - Tesla T4, 1 GPU(s), CUDA 13.0, NCCL 2.30.7 - x86_64, 2 logical CPUs, 12.7 GB RAM, Python 3.13.18, PyTorch 2.14.1+cu130, commit `0f9f227`
+
+- pytest: **190 passed**, 2 failed, 3 skipped (97.7 s)  
+
+_Which tests failed was not recorded by this run (`scripts/verify_all.py` now records the test ids)._
+
+Distributed training vs a single process on identical global batches (4 SGD steps, every parameter compared; tolerance 1e-5):
+
+| strategy | ranks | grad-accum | backend | max abs param diff | result |
+|---|---|---|---|---|---|
+| DDP | 2 | 1 | gloo | 6.0e-08 | PASS |
+| DDP | 2 | 2 | gloo | 6.0e-08 | PASS |
+| FSDP | 2 | 1 | gloo | 6.0e-08 | PASS |
+| FSDP | 2 | 2 | gloo | 6.0e-08 | PASS |
+| DDP | 4 | 1 | gloo | 7.5e-09 | PASS |
+
 ## 2. Training study
 
 **ritiks-macbook-pro-mps** - Apple M6 (MPS GPU) - arm64, 12 logical CPUs, 24.0 GB RAM, Python 3.12.16, PyTorch 2.16.0, commit `d08db83` (+local changes)
@@ -33,7 +49,7 @@ Reference points (nats/char): uniform 4.564, unigram 3.192, bigram 2.467.
 | RMSNorm | 2.1145 +- 0.0069 | 3.051 | 2.124, 2.113, 2.107 |
 | tied embeddings | 2.1498 +- 0.0027 | 3.102 | 2.153, 2.150, 2.147 |
 
-**tesla-t4-x1** - Tesla T4, 1 GPU(s), CUDA 13.0, NCCL 2.30.7 - x86_64, 2 logical CPUs, 12.7 GB RAM, Python 3.13.18, PyTorch 2.14.1+cu130, commit `5aebe52` (+local changes)
+**tesla-t4-x1** - Tesla T4, 1 GPU(s), CUDA 13.0, NCCL 2.30.7 - x86_64, 2 logical CPUs, 12.7 GB RAM, Python 3.13.18, PyTorch 2.14.1+cu130, commit `0f9f227` (+local changes)
 
 1500 steps of `configs/tiny.yaml` on `cuda`, seeds [1, 2, 3], corpus 2,000,000 chars (sha256 `3efc0c329cae10bc...`).
 
@@ -41,10 +57,10 @@ Reference points (nats/char): uniform 4.564, unigram 3.206, bigram 2.504.
 
 | variant | val loss (nats) mean +- std | bits/char | per-seed |
 |---|---|---|---|
-| baseline (LayerNorm, SDPA attention) | 2.1624 +- 0.0044 | 3.120 | 2.168, 2.162, 2.157 |
-| manual attention (should match baseline) | 2.1625 +- 0.0044 | 3.120 | 2.168, 2.162, 2.157 |
-| RMSNorm | 2.1654 +- 0.0031 | 3.124 | 2.169, 2.166, 2.161 |
-| tied embeddings | 2.2068 +- 0.0036 | 3.184 | 2.203, 2.205, 2.212 |
+| baseline (LayerNorm, SDPA attention) | 2.1625 +- 0.0055 | 3.120 | 2.169, 2.162, 2.156 |
+| manual attention (should match baseline) | 2.1625 +- 0.0043 | 3.120 | 2.168, 2.162, 2.157 |
+| RMSNorm | 2.1655 +- 0.0052 | 3.124 | 2.171, 2.167, 2.158 |
+| tied embeddings | 2.2070 +- 0.0053 | 3.184 | 2.202, 2.205, 2.214 |
 
 ## 3. Performance
 
@@ -198,15 +214,15 @@ _On CPUs without a fast bf16 matmul path, autocast is far slower than fp32 - whi
 
 ### tesla-t4-x1
 
-Tesla T4, 1 GPU(s), CUDA 13.0, NCCL 2.30.7 - x86_64, 2 logical CPUs, 12.7 GB RAM, Python 3.13.18, PyTorch 2.14.1+cu130, commit `5aebe52`
+Tesla T4, 1 GPU(s), CUDA 13.0, NCCL 2.30.7 - x86_64, 2 logical CPUs, 12.7 GB RAM, Python 3.13.18, PyTorch 2.14.1+cu130, commit `0f9f227`
 
 **Causal attention fwd+bwd (B=8, C=384, H=6)**
 
 | T | manual ms | SDPA ms | speedup | max \|diff\| |
 |---|---|---|---|---|
-| 128 | 2.642 | 1.809 | 1.46 | 2.4e-07 |
-| 256 | 4.076 | 3.26 | 1.25 | 1.8e-07 |
-| 512 | 10.964 | 7.49 | 1.46 | 3.0e-07 |
+| 128 | 2.933 | 2.23 | 1.32 | 2.4e-07 |
+| 256 | 4.513 | 3.463 | 1.3 | 1.8e-07 |
+| 512 | 11.955 | 8.883 | 1.35 | 3.0e-07 |
 
 _manual = explicit softmax(QK^T)V with a mask; SDPA = F.scaled_dot_product_attention._
 
@@ -214,9 +230,9 @@ _manual = explicit softmax(QK^T)V with a mask; SDPA = F.scaled_dot_product_atten
 
 | op | fwd ms | fwd GB/s | fwd+bwd ms |
 |---|---|---|---|
-| LayerNorm | 0.302 | 222.2 | 1.803 |
-| RMSNorm (reference math) | 0.998 | 67.2 | 4.545 |
-| RMSNorm (ops.rmsnorm: CUDA kernel if available) | 0.285 | 235.6 | 4.661 |
+| LayerNorm | 0.32 | 209.4 | 2.29 |
+| RMSNorm (reference math) | 1.166 | 57.5 | 6.111 |
+| RMSNorm (ops.rmsnorm: CUDA kernel if available) | 0.291 | 230.5 | 5.752 |
 
 _GB/s = (read+write bytes)/time; compare with the device's peak memory bandwidth._
 
@@ -224,25 +240,40 @@ _GB/s = (read+write bytes)/time; compare with the device's peak memory bandwidth
 
 | model | batch | new tokens | no-cache tok/s | KV-cache tok/s | speedup | identical output |
 |---|---|---|---|---|---|---|
-| tiny | 1 | 64 | 392.0 | 362.0 | 0.92 | yes |
-| tiny | 1 | 192 | 485.0 | 483.0 | 1.0 | yes |
-| tiny | 8 | 192 | 3863.0 | 3348.0 | 0.87 | yes |
-| small | 1 | 64 | 354.0 | 327.0 | 0.92 | yes |
-| small | 1 | 192 | 347.0 | 234.0 | 0.67 | yes |
-| small | 8 | 192 | 1205.0 | 2610.0 | 2.17 | yes |
+| tiny | 1 | 64 | 387.0 | 367.0 | 0.95 | yes |
+| tiny | 1 | 192 | 447.0 | 425.0 | 0.95 | yes |
+| tiny | 8 | 192 | 2533.0 | 3396.0 | 1.34 | yes |
+| small | 1 | 64 | 272.0 | 248.0 | 0.91 | yes |
+| small | 1 | 192 | 286.0 | 279.0 | 0.98 | yes |
+| small | 8 | 192 | 1063.0 | 1653.0 | 1.56 | yes |
 
 _Window is at most block_size; beyond it both paths re-encode the window._
 
-**train** - _error: OutOfMemoryError: CUDA out of memory. Tried to allocate 384.00 MiB. GPU 0 has a total capacity of 14.56 GiB of which 109.81 MiB is free. Including non-PyTorch memory, this process has 14.45 GiB memory in use. Of the allocated memory 14.15 GiB is allocated by PyTorch, and 166.10 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)_
+**Training step throughput (batch 32, random tokens)**
+
+| model | variant | step ms | tokens/s | MFU | peak GB |
+|---|---|---|---|---|---|
+| small | manual attn + LayerNorm | 221.4 | 37003.0 | 0.041 | 1.63 |
+| small | SDPA + LayerNorm | 200.7 | 40818.0 | 0.045 | 1.35 |
+| small | SDPA + RMSNorm | 219.0 | 37405.0 | 0.041 | 1.35 |
+| small | SDPA + LayerNorm + fp16 | 65.3 | 125421.0 | 0.138 | 0.87 |
+| small | SDPA + RMSNorm + fp16 (CUDA kernel) | 87.6 | 93519.0 | 0.103 | 0.88 |
+| medium | manual attn + LayerNorm | OOM | OOM | n/a | OOM |
+| medium | SDPA + LayerNorm | 2947.0 | 5560.0 | 0.049 | 10.27 |
+| medium | SDPA + RMSNorm | 3029.6 | 5408.0 | 0.047 | 10.28 |
+| medium | SDPA + LayerNorm + fp16 | 719.8 | 22763.0 | 0.199 | 6.41 |
+| medium | SDPA + RMSNorm + fp16 (CUDA kernel) | 813.4 | 20144.0 | 0.176 | 6.5 |
+
+_MFU only where the device's published peak is known (A100/H100/T4/L4). OOM = did not fit in GPU memory. peak GB = torch.cuda.max_memory_allocated (CUDA only)._
 
 **Batch assembly, 32x128 windows over a 2M-token corpus**
 
 | pipeline | batches/s |
 |---|---|
-| DataLoader (workers=0) | 4961.0 |
-| DataLoader (workers=2) | 630.0 |
-| DataLoader (workers=4) | 649.0 |
-| TextDataset.batch (vectorised, used by train.py) | 20566.0 |
+| DataLoader (workers=0) | 5442.0 |
+| DataLoader (workers=2) | 645.0 |
+| DataLoader (workers=4) | 661.0 |
+| TextDataset.batch (vectorised, used by train.py) | 20988.0 |
 
 _Worker start-up is excluded. The old benchmark timed start-up on a tiny in-memory tensor._
 
@@ -250,9 +281,9 @@ _Worker start-up is excluded. The old benchmark timed start-up on a tiny in-memo
 
 | precision | ms | TFLOPS |
 |---|---|---|
-| fp32 | 36.96 | 3.718 |
-| bf16 autocast | 65.98 | 2.083 |
-| fp16 autocast | 7.19 | 19.111 |
+| fp32 | 40.65 | 3.381 |
+| bf16 autocast | 73.31 | 1.875 |
+| fp16 autocast | 7.91 | 17.367 |
 
 _On CPUs without a fast bf16 matmul path, autocast is far slower than fp32 - which is why train.py enables AMP on CUDA only._
 
@@ -264,46 +295,340 @@ _On CPUs without a fast bf16 matmul path, autocast is far slower than fp32 - whi
 
 | shape | implementation | ms | GB/s | max \|err\| |
 |---|---|---|---|---|
-| 4096x1024 | torch eager (reference) | 0.5259 | 64.0 | 0.0e+00 |
-| 4096x1024 | CUDA naive (1 thread/row) | 0.9387 | 36.0 | 4.3e-06 |
-| 4096x1024 | CUDA optimized (block/row, smem reduce) | 0.1418 | 237.0 | 1.4e-06 |
-| 4096x1024 | torch.compile | 0.1491 | 225.0 | 9.5e-07 |
-| 16384x1024 | torch eager (reference) | 1.955 | 69.0 | 0.0e+00 |
-| 16384x1024 | CUDA naive (1 thread/row) | 3.9253 | 34.0 | 4.3e-06 |
-| 16384x1024 | CUDA optimized (block/row, smem reduce) | 0.5451 | 246.0 | 9.5e-07 |
-| 16384x1024 | torch.compile | 0.5802 | 231.0 | 9.5e-07 |
-| 4096x4096 | torch eager (reference) | 1.9513 | 69.0 | 0.0e+00 |
-| 4096x4096 | CUDA naive (1 thread/row) | 3.654 | 37.0 | 1.0e-05 |
-| 4096x4096 | CUDA optimized (block/row, smem reduce) | 0.6761 | 199.0 | 9.5e-07 |
-| 4096x4096 | torch.compile | 0.5495 | 244.0 | 1.4e-06 |
-| 16M floats | torch a+b | 0.8316 | 242.0 | 0 |
-| 16M floats | CUDA vector_add | 0.7727 | 261.0 | 0.0e+00 |
+| 4096x1024 | torch eager (reference) | 0.8504 | 39.0 | 0.0e+00 |
+| 4096x1024 | CUDA naive (1 thread/row) | 1.3354 | 25.0 | 4.3e-06 |
+| 4096x1024 | CUDA optimized (block/row, smem reduce) | 0.1528 | 220.0 | 1.4e-06 |
+| 4096x1024 | torch.compile | 0.2021 | 166.0 | 9.5e-07 |
+| 16384x1024 | torch eager (reference) | 2.89 | 46.0 | 0.0e+00 |
+| 16384x1024 | CUDA naive (1 thread/row) | 4.4089 | 30.0 | 4.3e-06 |
+| 16384x1024 | CUDA optimized (block/row, smem reduce) | 0.6015 | 223.0 | 9.5e-07 |
+| 16384x1024 | torch.compile | 0.6763 | 198.0 | 9.5e-07 |
+| 4096x4096 | torch eager (reference) | 2.4186 | 55.0 | 0.0e+00 |
+| 4096x4096 | CUDA naive (1 thread/row) | 4.2933 | 31.0 | 1.0e-05 |
+| 4096x4096 | CUDA optimized (block/row, smem reduce) | 1.0684 | 126.0 | 9.5e-07 |
+| 4096x4096 | torch.compile | 0.8094 | 166.0 | 1.4e-06 |
+| 16M floats | torch a+b | 1.224 | 164.0 | 0 |
+| 16M floats | CUDA vector_add | 0.9754 | 206.0 | 0.0e+00 |
 
 _GB/s is effective bandwidth; compare with the GPU's peak (e.g. T4 320 GB/s)._
+
+**Decode overhead: dynamic KV cache vs static cache vs static cache + CUDA graph**
+
+| model | batch | new tokens | dynamic tok/s | static tok/s | static+graph tok/s | graph vs dynamic | dynamic ms/step | graph ms/step | floor ms/step | graph/floor | identical output |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| tiny | 1 | 64 | 326.0 | 330.0 | 1414.0 | 4.34 | 3.066 | 0.707 | 0.011 | 64.2 | yes |
+| tiny | 1 | 112 | 278.0 | 246.0 | 1757.0 | 6.32 | 3.599 | 0.569 | 0.012 | 49.0 | yes |
+| tiny | 8 | 112 | 2752.0 | 2972.0 | 11651.0 | 4.23 | 2.907 | 0.687 | 0.022 | 30.5 | yes |
+| small | 1 | 64 | 284.0 | 245.0 | 1021.0 | 3.59 | 3.52 | 0.979 | 0.138 | 7.1 | yes |
+| small | 1 | 112 | 224.0 | 241.0 | 1265.0 | 5.66 | 4.473 | 0.79 | 0.141 | 5.6 | yes |
+| small | 8 | 112 | 2344.0 | 2211.0 | 7056.0 | 3.01 | 3.412 | 1.134 | 0.189 | 6.0 | yes |
+
+_Static cache is sized to prompt+new tokens (a server would round up to a bucket) and attends over all of it with a mask; the CUDA graph replays the whole step with one launch. ms/step includes the one-off prefill spread over the new tokens. Floor = max(bytes/bandwidth, FLOPs/peak) from src/roofline.py (published datasheet peaks; 'n/a' where no spec is listed). 'graph/floor' = how many times slower than the floor the graph variant is._
 
 **Decode vs the bandwidth floor** (recorded KV-cache decode rows; floor from `src/roofline.py`, Tesla T4 datasheet peaks)
 
 | model | batch | new tokens | measured ms/step | floor ms/step | bound | floor as % of measured | regime |
 |---|---|---|---|---|---|---|---|
-| tiny | 1 | 64 | 2.76 | 0.0106 | memory | 0.4% | pure decode |
-| tiny | 1 | 192 | 2.07 | n/a | n/a | n/a | 8+192 tokens > block_size 128: re-encodes the window each step |
-| tiny | 8 | 192 | 2.39 | n/a | n/a | n/a | 8+192 tokens > block_size 128: re-encodes the window each step |
-| small | 1 | 64 | 3.06 | 0.136 | memory | 4.4% | pure decode |
-| small | 1 | 192 | 4.27 | 0.14 | memory | 3.3% | pure decode |
-| small | 8 | 192 | 3.07 | 0.182 | memory | 5.9% | pure decode |
+| tiny | 1 | 64 | 2.72 | 0.0106 | memory | 0.4% | pure decode |
+| tiny | 1 | 192 | 2.35 | n/a | n/a | n/a | 8+192 tokens > block_size 128: re-encodes the window each step |
+| tiny | 8 | 192 | 2.36 | n/a | n/a | n/a | 8+192 tokens > block_size 128: re-encodes the window each step |
+| small | 1 | 64 | 4.03 | 0.136 | memory | 3.4% | pure decode |
+| small | 1 | 192 | 3.58 | 0.14 | memory | 3.9% | pure decode |
+| small | 8 | 192 | 4.84 | 0.182 | memory | 3.8% | pure decode |
 
-_Across the pure-decode rows the measured step time varies 1.5x while the bandwidth floor varies 17x. Arithmetic intensity is 0.5-3.1 FLOPs/byte against a ridge point of 25, so every step is memory-bound and the floor is bytes/bandwidth._
+_Across the pure-decode rows the measured step time varies 1.8x while the bandwidth floor varies 17x. Arithmetic intensity is 0.5-3.1 FLOPs/byte against a ridge point of 25, so every step is memory-bound and the floor is bytes/bandwidth._
 
 ## 4. Full training runs
 
-**single x1** - Tesla T4, 1 GPU(s), CUDA 13.0, NCCL 2.30.7 - x86_64, 2 logical CPUs, 12.7 GB RAM, Python 3.13.18, PyTorch 2.14.1+cu130, commit `5aebe52` (+local changes)
+**single x1** - Tesla T4, 1 GPU(s), CUDA 13.0, NCCL 2.30.7 - x86_64, 2 logical CPUs, 12.7 GB RAM, Python 3.13.18, PyTorch 2.14.1+cu130, commit `0f9f227` (+local changes)
 
 | params | steps | tokens/step | autocast | tokens/s | MFU | peak GPU mem | final val loss | bits/char |
 |---|---|---|---|---|---|---|---|---|
-| 10,819,584 | 1000 | 8,192 | bf16 | 29,556 | 3.2% | 1,675 MB | 1.6504 | 2.381 |
+| 10,819,584 | 1000 | 8,192 | float16 | 114,907 | 12.6% | 922 MB | 1.6519 | 2.383 |
 
-_Corpus sha256 `3efc0c329cae10bc...`; MFU uses the GPU's published peak (fp16 tensor-core)._
+_Corpus sha256 `3efc0c329cae10bc...`; MFU uses the GPU's published peak (fp16 tensor-core). Note: GPU has no native bf16 (emulated, slower than fp32): using fp16 autocast with loss scaling._
 
 ## 5. Decode profiles
 
-_Run `python scripts/profile_decode.py`._
+### tesla-t4-x1
+
+Tesla T4, 1 GPU(s), CUDA 13.0, NCCL 2.30.7 - x86_64, 2 logical CPUs, 12.7 GB RAM, Python 3.13.18, PyTorch 2.14.1+cu130, commit `0f9f227` (+local changes)
+
+**Decode step profile** - `small` model, batch 1, 64 new tokens (`scripts/profile_decode.py`)
+
+| variant | wall ms/step | host launches/step | device ops/step | aten calls/step (nested) | GPU busy ms/step | GPU idle |
+|---|---|---|---|---|---|---|
+| dynamic KV cache | 3.360 | 92 | 92 | 615 | 0.861 | 74% |
+| static cache (eager) | 4.528 | 113 | 113 | 742 | 1.075 | 76% |
+| static cache + CUDA graph | 1.091 | 2 | 113 | 11 | 0.616 | 44% |
+
+## 6. Serving
+
+### ritiks-macbook-pro-cpu
+
+**ritiks-macbook-pro-cpu** - Apple M6 - arm64, 12 logical CPUs, 24.0 GB RAM, Python 3.12.16, PyTorch 2.16.0, commit `0f9f227` (+local changes)
+
+Model: 4 layers, width 128, 4 heads, context 128 tokens, random weights (throughput and latency do not depend on the weights). A server that handles one request at a time sustains 155.4 requests/s on this machine for the default request shape; offered loads below are multiples of that.
+
+**Scheduling policy at 3x sequential capacity (466.2 req/s, 96 requests)**
+
+| policy | finished | tok/s | TTFT p50 ms | TTFT p99 ms | ITL p50 ms | ITL p99 ms | e2e p99 ms | preempted |
+|---|---|---|---|---|---|---|---|---|
+| GPT.generate (the existing path), one at a time | 96 | 5065.0 | n/a | n/a | n/a | n/a | 274.9 | 0 |
+| sequential (1 request at a time) | 96 | 3836.0 | 245.9 | 408.4 | 0.2 | 0.3 | 415.1 | 0 |
+| static batching (8) | 96 | 7311.0 | 67.8 | 136.7 | 0.5 | 2.7 | 149.1 | 0 |
+| continuous batching (8) | 96 | 10513.0 | 20.4 | 32.5 | 0.5 | 1.6 | 64.0 | 0 |
+| continuous batching (16) | 96 | 11589.0 | 0.8 | 5.2 | 0.7 | 2.0 | 52.9 | 0 |
+
+_Same requests and model in every row. ITL = gap between consecutive tokens of a request. The first row is the repository's existing GPT.generate called once per request; the second is the engine restricted to one request at a time, which isolates the engine's own overhead from the benefit of batching._
+
+**Load sweep: offered load as a multiple of sequential capacity**
+
+| load | policy | tok/s | TTFT p50 ms | TTFT p99 ms | ITL p99 ms | e2e p99 ms |
+|---|---|---|---|---|---|---|
+| 0.25x | static (8) | 1035.0 | 0.4 | 14.3 | 0.4 | 29.8 |
+| 0.25x | continuous (8) | 1035.0 | 0.4 | 0.8 | 0.7 | 24.9 |
+| 0.5x | static (8) | 2062.0 | 0.7 | 18.8 | 0.5 | 32.3 |
+| 0.5x | continuous (8) | 2063.0 | 0.5 | 1.0 | 0.9 | 27.5 |
+| 1x | static (8) | 4089.0 | 5.9 | 26.5 | 1.2 | 41.3 |
+| 1x | continuous (8) | 4093.0 | 0.6 | 1.2 | 1.1 | 33.3 |
+| 2x | static (8) | 7088.0 | 38.8 | 68.4 | 2.7 | 81.3 |
+| 2x | continuous (8) | 8045.0 | 0.8 | 7.6 | 1.4 | 38.7 |
+| 4x | static (8) | 7611.0 | 89.0 | 152.9 | 3.0 | 163.1 |
+| 4x | continuous (8) | 10632.0 | 38.2 | 65.4 | 1.7 | 88.4 |
+
+_Below capacity the policies are close; the gap opens as the queue builds._
+
+**Paged vs contiguous KV cache, fixed budget of 1024 token slots**
+
+| block size | blocks | mean running batch | internal fragmentation % | tok/s | TTFT p99 ms | preempted |
+|---|---|---|---|---|---|---|
+| 4 | 256 | 13.19 | 2.9 | 13433.0 | 117.1 | 56 |
+| 8 | 128 | 12.72 | 6.7 | 13403.0 | 118.2 | 55 |
+| 16 | 64 | 12.19 | 13.2 | 13331.0 | 120.7 | 57 |
+| 32 | 32 | 11.52 | 23.8 | 13945.0 | 114.2 | 35 |
+| 64 | 16 | 9.65 | 39.9 | 13226.0 | 129.4 | 15 |
+| 128 (= contiguous: one block per sequence) | 8 | 6.71 | 63.8 | 11008.0 | 170.9 | 0 |
+
+_A contiguous cache reserves a whole context per request, so memory (not compute) caps the batch. Internal fragmentation = allocated slots holding no token / allocated slots, averaged over iterations. Preemptions appear when the cache fills while sequences grow (the batch was admitted on prompt size alone). tok/s is one wall-clock run per row, so small differences between rows are timing noise; the running batch and fragmentation columns follow from the scheduling decisions._
+
+**Prefix caching, 80% of requests share one of two 48-token system prompts**
+
+| prefix cache | prompt tokens served from cache % | prompt tokens computed | tok/s | TTFT p50 ms | TTFT p99 ms |
+|---|---|---|---|---|---|
+| off | 0.0 | 4505 | 8642.0 | 1.3 | 23.4 |
+| on | 86.3 | 617 | 8783.0 | 0.8 | 19.1 |
+
+_A hit skips the model's work for the shared blocks (compare 'prompt tokens computed'). How much that shortens a request depends on how large prefill is next to decoding on the device; one run per row._
+
+**Replicas behind a load balancer (offered load scales with replicas; 80% shared prefixes)**
+
+| replicas | balancer | tok/s | TTFT p50 ms | TTFT p99 ms | prefix hit % | request imbalance (max/min) |
+|---|---|---|---|---|---|---|
+| 1 | - | 8862.0 | 0.7 | 16.2 | 84.2 | 1.0 |
+| 2 | round_robin | 18693.0 | 0.8 | 14.0 | 84.1 | 1.0 |
+| 2 | least_loaded | 18850.0 | 0.8 | 9.9 | 84.2 | 1.0 |
+| 2 | prefix_affinity | 18686.0 | 1.0 | 20.8 | 85.4 | 1.11 |
+| 4 | round_robin | 35044.0 | 0.7 | 17.2 | 83.4 | 1.0 |
+| 4 | least_loaded | 36391.0 | 0.8 | 6.2 | 83.5 | 1.24 |
+| 4 | prefix_affinity | 34611.0 | 1.7 | 18.9 | 82.8 | 1.69 |
+
+_Replicas are simulated as parallel devices, each with its own clock. Every replica's cache is large enough to hold every shared prefix, so prefix_affinity has little hit rate to gain here and its hashing can unbalance the replicas (request imbalance column); one run per row._
+
+## 7. Distributed performance model
+
+### ritiks-macbook-pro-cpu
+
+**ritiks-macbook-pro-cpu** - Apple M6 - arm64, 12 logical CPUs, 24.0 GB RAM, Python 3.12.16, PyTorch 2.16.0, commit `0f9f227` (+local changes)
+
+**Collective cost model: time = alpha + bytes / beta (one fit per operation and world size)**
+
+| backend | world | operation | alpha (us) | beta (GB/s) | mean rel. error % | max rel. error % |
+|---|---|---|---|---|---|---|
+| Gloo (CPU) | 2 | all_reduce | 130.2 | 6.54 | 10.1 | 27.0 |
+| Gloo (CPU) | 2 | all_gather | 69.1 | 9.5 | 12.7 | 33.7 |
+| Gloo (CPU) | 2 | reduce_scatter | 125.3 | 5.18 | 10.4 | 39.5 |
+| Gloo (CPU) | 4 | all_reduce | 420.3 | 3.23 | 6.1 | 58.5 |
+| Gloo (CPU) | 4 | all_gather | 223.7 | 4.8 | 6.1 | 45.7 |
+| Gloo (CPU) | 4 | reduce_scatter | 413.3 | 2.65 | 4.3 | 9.8 |
+
+_Fitted to the median of repeated timings on message sizes from 1 KiB up; the bytes are the whole tensor (all-reduce: the tensor; all-gather: the gathered result; reduce-scatter: the input)._
+
+**Hold-out check: fit on every other message size, predict the rest**
+
+| backend | world | operation | fit points | held-out points | mean rel. error % | max rel. error % |
+|---|---|---|---|---|---|---|
+| Gloo (CPU) | 2 | all_reduce | 17 | 16 | 10.4 | 27.4 |
+| Gloo (CPU) | 2 | all_gather | 17 | 16 | 12.4 | 31.8 |
+| Gloo (CPU) | 2 | reduce_scatter | 17 | 16 | 9.0 | 26.1 |
+| Gloo (CPU) | 4 | all_reduce | 17 | 16 | 5.0 | 18.0 |
+| Gloo (CPU) | 4 | all_gather | 17 | 16 | 5.1 | 13.8 |
+| Gloo (CPU) | 4 | reduce_scatter | 17 | 16 | 4.2 | 8.4 |
+
+_Errors on points the fit never saw; a model that only memorised its inputs would fail here._
+
+**Step time: predicted bounds vs measured (per-rank batch 8 sequences)**
+
+| model | params | strategy | world | backend | 1-process compute ms | W-process compute ms (no comm) | modelled comm ms | lower bound ms | upper bound ms | measured ms | measured is | miss vs bounds % | midpoint error % | miss % if 1-process compute were used | excess over upper bound ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| tiny | 0.83M | DDP | 2 | Gloo (CPU) | 15.416 | 21.696 | 0.641 | 21.696 | 22.337 | 22.806 | above upper bound | 2.1 | -3.5 | 29.6 | 0.469 |
+| tiny | 0.83M | FSDP | 2 | Gloo (CPU) | 15.416 | 21.696 | 2.577 | 21.696 | 24.274 | 35.821 | above upper bound | 32.2 | -35.8 | 49.8 | 11.547 |
+| tiny | 0.83M | DDP | 4 | Gloo (CPU) | 16.906 | 31.483 | 1.453 | 31.483 | 32.936 | 37.73 | above upper bound | 12.7 | -14.6 | 51.3 | 4.794 |
+| tiny | 0.83M | FSDP | 4 | Gloo (CPU) | 16.906 | 31.483 | 6.694 | 31.483 | 38.177 | 60.306 | above upper bound | 36.7 | -42.2 | 60.9 | 22.129 |
+| small | 10.82M | DDP | 2 | Gloo (CPU) | 163.44 | 254.928 | 6.88 | 254.928 | 261.808 | 306.718 | above upper bound | 14.6 | -15.8 | 44.5 | 44.91 |
+| small | 10.82M | FSDP | 2 | Gloo (CPU) | 163.44 | 254.928 | 19.159 | 254.928 | 274.087 | 350.503 | above upper bound | 21.8 | -24.5 | 47.9 | 76.416 |
+| small | 10.82M | DDP | 4 | Gloo (CPU) | 182.303 | 521.16 | 14.237 | 521.16 | 535.397 | 573.947 | above upper bound | 6.7 | -8.0 | 65.8 | 38.55 |
+| small | 10.82M | FSDP | 4 | Gloo (CPU) | 182.303 | 521.16 | 40.006 | 521.16 | 561.165 | 702.497 | above upper bound | 20.1 | -23.0 | 68.4 | 141.332 |
+
+_Bounds use the W-process compute time: W processes each training their own copy with no communication, so the cores and memory bandwidth are shared exactly as in the real run. The 1-process figure (an idle chip) is what a naive model would use; its miss is the last column. lower/upper = communication fully hidden / not hidden at all (DDP can hide it only behind backward, FSDP behind all compute). 'miss vs bounds' is 0 inside the bounds, otherwise the distance to the nearer bound as a share of the measurement; 'midpoint error' is signed (positive = the midpoint over-predicts). On GPUs the two compute columns should agree; on CPU they differ because ranks share a chip._
+
+**Which strategy is faster: model vs measurement**
+
+| model | world | FSDP collectives/step | DDP midpoint ms | FSDP midpoint ms | model picks | DDP measured ms | FSDP measured ms | measured faster | model right? | FSDP time beyond its upper bound, per collective ms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| tiny | 2 | 14 | 22.017 | 22.985 | DDP | 22.806 | 35.821 | DDP | yes | 0.825 |
+| tiny | 4 | 14 | 32.209 | 34.83 | DDP | 37.73 | 60.306 | DDP | yes | 1.581 |
+| small | 2 | 20 | 258.368 | 264.508 | DDP | 306.718 | 350.503 | DDP | yes | 3.821 |
+| small | 4 | 20 | 528.278 | 541.162 | DDP | 573.947 | 702.497 | DDP | yes | 7.067 |
+
+_The last column is what the model does not explain about FSDP: its measured step minus the upper bound, spread over its collectives (Python-side unshard/reshard work, parameter copies, hooks)._
+
+**Per-rank memory: model vs measured**
+
+| model | strategy | world | measured weights+grads+optimizer MiB | model MiB | model error % | naive 16P/world MiB (error) | model peak MiB | measured peak MiB | peak error % |
+|---|---|---|---|---|---|---|---|---|---|
+| tiny | DDP | 2 | 12.73 | 12.73 | 0.0 | n/a | 50.66 | n/a (CPU: no allocator peak) | n/a |
+| tiny | FSDP | 2 | 6.37 | 6.37 | 0.0 | 6.37 (0.0%) | 42.79 | n/a (CPU: no allocator peak) | n/a |
+| tiny | DDP | 4 | 12.73 | 12.73 | 0.0 | n/a | 50.66 | n/a (CPU: no allocator peak) | n/a |
+| tiny | FSDP | 4 | 3.18 | 3.18 | 0.0 | 3.18 (0.0%) | 39.6 | n/a (CPU: no allocator peak) | n/a |
+| small | DDP | 2 | 165.09 | 165.09 | 0.0 | n/a | 513.87 | n/a (CPU: no allocator peak) | n/a |
+| small | FSDP | 2 | 82.55 | 82.55 | 0.0 | 82.55 (0.0%) | 404.24 | n/a (CPU: no allocator peak) | n/a |
+| small | DDP | 4 | 165.09 | 165.09 | 0.0 | n/a | 513.87 | n/a (CPU: no allocator peak) | n/a |
+| small | FSDP | 4 | 41.27 | 41.27 | 0.0 | 41.27 (0.0%) | 362.97 | n/a (CPU: no allocator peak) | n/a |
+| tiny | FSDP | 3 | 4.26 | 4.26 | 0.0 | 4.24 (-0.4%) | 40.68 | n/a (CPU: no allocator peak) | n/a |
+
+_Measured = bytes of the local shard of every parameter, gradient and AdamW moment after training steps (largest rank). Peak (activations + transient unsharded blocks) can only be measured through a CUDA allocator, so on CPU it is a prediction without a check._
+
+## 8. Fault tolerance
+
+### ritiks-macbook-pro-cpu
+
+**ritiks-macbook-pro-cpu** - Apple M6 - arm64, 12 logical CPUs, 24.0 GB RAM, Python 3.12.16, PyTorch 2.16.0, commit `0f9f227` (+local changes)
+
+Job: 2-rank DDP, 60 steps, a 2-layer / width-64 GPT on a synthetic corpus (loss 3.461 to 1.175), checkpoint every 10 steps (a write takes 2.8 ms). Uninterrupted wall time 2.8 s.
+
+**Failure injection into a 2-rank DDP job (60 steps, checkpoint every 10)**
+
+| scenario | injected fault | detected by | detection latency s | resumed at step | steps recomputed | detect -> first step of restart s | restarts | job wall s | max \|loss diff\| vs uninterrupted | identical curve |
+|---|---|---|---|---|---|---|---|---|---|---|
+| rank killed | SIGKILL rank 1 at step 33 | process exit | 0.057 | 30 | 3 | 2.527 | 1 | 5.381 | 0.0e+00 | yes, exactly |
+| rank raises | exception in rank 0 at step 33 | process exit | 0.211 | 30 | 3 | 2.516 | 1 | 5.505 | 0.0e+00 | yes, exactly |
+| rank hangs (heartbeat) | rank 1 stops before backward at step 33 | heartbeat timeout | 3.005 | 30 | 3 | 2.54 | 1 | 8.358 | 0.0e+00 | yes, exactly |
+| rank hangs (timeout backstop) | same, heartbeats off, collective timeout 8 s | collective timeout (a peer's error) | 8.219 | 30 | 3 | 2.503 | 1 | 13.507 | 0.0e+00 | yes, exactly |
+| killed while checkpointing | rank 0 dies between the two files of the step-39 checkpoint | process exit | 0.025 | 30 | 10 | 2.502 | 1 | 5.337 | 0.0e+00 | yes, exactly |
+| two failures | kill rank 1 at step 15, kill rank 0 at step 55 of the restarted run | process exit | 0.054 | 10 | 10 | 2.502 | 2 | 7.928 | 0.0e+00 | yes, exactly |
+| rank killed, 3 ranks | SIGKILL rank 2 at step 33 (own 3-rank baseline) | process exit | 0.054 | 30 | 3 | 2.901 | 1 | 6.799 | 2.4e-07 | to float rounding (< 1e-6) |
+
+_Detection latency is measured from the instant the fault fired. 'Steps recomputed' is work the failed attempt had done after its last committed checkpoint. 'Identical curve' compares the per-step global loss of the finished job with an uninterrupted run (data is a function of step and rank; weights and optimizer state come from the checkpoint). With 3 ranks the curves agree to float rounding rather than exactly. Probable cause, not isolated by an experiment: float addition is not associative, a 3-rank ring all-reduce adds in an order that depends on where each element sits in the gradient buffer, and DDP lays that buffer out differently in the first iteration after a restart; a 2-rank sum is commutative, so it is unaffected._
+
+**Checkpoint interval vs work lost to one failure at step 33**
+
+| checkpoint every N steps | write time ms (median) | checkpoints written | resumed at step | steps recomputed | identical curve |
+|---|---|---|---|---|---|
+| 5 | 2.981 | 12 | 30 | 3 | yes, exactly |
+| 10 | 2.979 | 6 | 30 | 3 | yes, exactly |
+| 20 | 2.703 | 3 | 20 | 13 | yes, exactly |
+
+_A shorter interval loses less work per failure and pays the write time more often._
+
+**Straggler telemetry (per-rank forward time, leave-one-out median, threshold 1.5x for 3 steps)**
+
+| injected | normal forward ms (median) | slow rank's forward ms (median over the window) | flagged rank | steps from onset to flag | recovered at step | alarms in the uninterrupted baseline | restarts |
+|---|---|---|---|---|---|---|---|
+| rank 1 +60 ms/step, steps 20-35 | 0.506 | 71.356 | 1 | 3 | 38 | 0 | 0 |
+
+_Forward time is used because it contains no collective: step time as a whole is the same on every rank, since fast ranks wait for the slow one inside the gradient all-reduce. 'Steps from onset to flag' counts the first slow step as 1._
+
+## 9. RL post-training loop
+
+### ritiks-macbook-pro-cpu
+
+**ritiks-macbook-pro-cpu** - Apple M6 - arm64, 12 logical CPUs, 24.0 GB RAM, Python 3.12.16, PyTorch 2.16.0, commit `0f9f227` (+local changes)
+
+Setup: 3 rollout worker processes (1 thread each) + 1 learner; 64 prompts x 8 samples per update; timing rows are the median of 3 repeat(s).
+
+**Learning check: greedy accuracy on 400 held-out addition problems before and after RL (3 seeds)**
+
+| seed | mode | accuracy before % | accuracy after % | change (points) | sampled reward, first 10 updates % | sampled reward, last 10 updates % | seconds to +5 points | training wall s | mean staleness (versions) |
+|---|---|---|---|---|---|---|---|---|---|
+| 0 | sync | 52.0 | 58.0 | 6.0 | 45.4 | 55.5 | 2.22 | 5.9 | 0.0 |
+| 0 | async | 52.0 | 58.5 | 6.5 | 45.3 | 55.9 | 1.25 | 4.7 | 0.99 |
+| 1 | sync | 32.0 | 44.0 | 12.0 | 24.6 | 33.0 | 0.75 | 6.0 | 0.0 |
+| 1 | async | 32.0 | 44.5 | 12.5 | 24.4 | 34.0 | 0.65 | 4.7 | 0.99 |
+| 2 | sync | 45.5 | 50.7 | 5.2 | 40.2 | 47.5 | 3.73 | 6.0 | 0.0 |
+| 2 | async | 45.5 | 51.7 | 6.2 | 40.6 | 47.5 | 1.18 | 4.6 | 0.99 |
+| mean | sync |  |  | 7.7 |  |  |  |  |  |
+| mean | async |  |  | 8.4 |  |  |  |  |  |
+
+_Same warm-started model and held-out set for both modes; sampling noise on 400 problems is about 2.5 points, so changes of a few points are suggestive and consistent signs across seeds are the evidence. 'Sampled reward' is the training batches' mean reward at temperature 1._
+
+**Sync vs async on a heavy-tailed task (3 rollout workers, 1 learner, 40 updates)**
+
+| configuration | samples/s generated | updates/s | worker busy % | learner busy % | learner waiting % | staleness mean | staleness max | stale samples dropped % |
+|---|---|---|---|---|---|---|---|---|
+| sync | 5396.0 | 10.54 | 41.0 | 31.0 | 68.0 | 0.0 | 0 | 0.0 |
+| async, max staleness 1 | 6824.0 | 12.97 | 68.0 | 63.0 | 34.0 | 0.93 | 1 | 2.1 |
+| async, max staleness 2 | 6744.0 | 13.17 | 69.0 | 65.0 | 31.0 | 0.96 | 2 | 0.0 |
+| async, max staleness 4 | 6958.0 | 13.59 | 69.0 | 64.0 | 32.0 | 0.97 | 2 | 0.0 |
+
+_Copy task: rollouts are 1-4 tokens for most prompts and 12-20 for 15%. Completion length across the run: median 4, p90 15, p99 21, longest 24 tokens. Sync: the learner waits for the slowest worker, the workers wait for the update. Async: workers keep generating on the weights they last loaded; samples older than the staleness bound are dropped._
+
+**A slow rollout worker (synthetic: every engine step of worker 0 takes 3x as long)**
+
+| configuration | samples/s generated | updates/s | worker busy % | learner busy % | learner waiting % | staleness mean | staleness max | stale samples dropped % |
+|---|---|---|---|---|---|---|---|---|
+| sync, all workers equal | 5396.0 | 10.54 | 41.0 | 31.0 | 68.0 | 0.0 | 0 | 0.0 |
+| sync, worker 0 is 3x slower | 2591.0 | 5.06 | 33.0 | 17.0 | 83.0 | 0.0 | 0 | 0.0 |
+| async (staleness 2), worker 0 is 3x slower | 5903.0 | 11.44 | 72.0 | 53.0 | 43.0 | 0.85 | 2 | 0.6 |
+
+_Sync waits for the slow worker every update; async lets the fast workers keep producing and the slow worker's samples arrive staler. The slowdown is injected with a sleep, not a real slow device._
+
+**Where prompts go: round-robin vs length-aware (longest predicted answer first, onto the least-loaded worker)**
+
+| dispatch | samples/s generated | updates/s | tail idle % (1 - mean/max worker time) | rollout batch occupancy % | worker busy % |
+|---|---|---|---|---|---|
+| round_robin | 5400.0 | 10.55 | 3.0 | 25.0 | 41.0 |
+| length_aware | 5276.0 | 10.31 | 2.0 | 26.0 | 39.0 |
+
+_The predicted length is the length of the correct answer, known from the prompt; sampled completions can still run longer. Occupancy = share of a job's requests still generating, averaged over engine iterations: low values mean a few long rollouts run alone at the end of a job._
+
+**Learner micro-batching: sorting samples by length before chunking**
+
+| micro-batches | padding % of processed positions | learner update ms | updates/s |
+|---|---|---|---|
+| arrival order (shuffled) | 73.4 | 82.2 | 6.79 |
+| length-aware (sorted) | 9.9 | 30.9 | 10.39 |
+
+_Micro-batches of 32 sequences; padding is positions computed for PAD tokens. The gradient is identical either way (tested), only the cost differs._
+
+**Weight sync cost (shared-memory copy: learner publishes, each worker loads before its next job)**
+
+| model | weights MiB | rollout workers | publish ms | worker load ms (per job) | worker wait for the lock ms | iteration ms | publish + load as % of an iteration |
+|---|---|---|---|---|---|---|---|
+| 2 layers x 64 | 0.40 | 2 | 0.03 | 0.25 | 0.07 | 201.0 | 0.14 |
+| 2 layers x 64 | 0.40 | 4 | 0.03 | 0.48 | 0.26 | 125.0 | 0.41 |
+| 4 layers x 128 | 3.06 | 2 | 0.14 | 0.51 | 0.16 | 498.0 | 0.14 |
+| 4 layers x 128 | 3.06 | 4 | 0.15 | 1.01 | 0.56 | 372.0 | 0.32 |
+| 6 layers x 256 | 18.15 | 2 | 0.48 | 1.29 | 0.41 | 941.0 | 0.19 |
+| 6 layers x 256 | 18.15 | 4 | 0.48 | 2.45 | 1.39 | 797.0 | 0.37 |
+
+_Same-host copy bandwidth is the floor. Across machines this becomes a network broadcast (NCCL or a parameter server) whose cost scales with weights MiB / link bandwidth; that is not measured here._
+
+**Learner as DDP (gloo): 1 rank with 2 threads vs 2 ranks with 1 thread each**
+
+| learner ranks | threads per rank | update ms | updates/s | learner busy % | accuracy after % |
+|---|---|---|---|---|---|
+| 1 | 2 | 23.4 | 13.11 | 31.0 | 57.5 |
+| 2 | 1 | 20.2 | 13.28 | 27.0 | 57.5 |
+
+_Each rank trains its length-sorted share of the batch; the gradient equals the single-process one (tested, dgpt_rl/check.py). The total thread count is held equal._

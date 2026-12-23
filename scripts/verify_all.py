@@ -28,15 +28,30 @@ from dgpt_dist.verify_equivalence import check_equivalence  # noqa: E402
 from envinfo import collect_environment  # noqa: E402
 
 
+def parse_failures(output: str, limit: int = 30) -> list[dict]:
+    """Failed / errored test ids from pytest's short summary (``-rfE``): [{"kind", "test", "message"}]."""
+    found = []
+    for line in output.splitlines():
+        m = re.match(r"^(FAILED|ERROR) (\S+)(?: - (.*))?$", line.strip())
+        if m:
+            found.append({"kind": m.group(1), "test": m.group(2), "message": (m.group(3) or "")[:300]})
+    return found[:limit]
+
+
 def run_pytest() -> dict:
     t = time.perf_counter()
-    r = subprocess.run([sys.executable, "-m", "pytest", "tests", "-q", "-p", "no:cacheprovider"],
+    r = subprocess.run([sys.executable, "-m", "pytest", "tests", "-q", "-p", "no:cacheprovider", "-rfE", "--tb=short"],
                        cwd=ROOT, capture_output=True, text=True)
-    tail = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else r.stderr[-300:]
+    lines = [ln for ln in r.stdout.strip().splitlines() if ln.strip()]
+    tail = lines[-1] if lines else r.stderr[-300:]
     count = lambda word: int((re.search(rf"(\d+) {word}", tail) or [0, 0])[1])  # noqa: E731
-    return {"passed": count("passed"), "failed": count("failed"), "skipped": count("skipped"),
-            "errors": count("error"), "summary": tail, "seconds": round(time.perf_counter() - t, 1),
-            "ok": r.returncode == 0}
+    out = {"passed": count("passed"), "failed": count("failed"), "skipped": count("skipped"),
+           "errors": count("error"), "summary": tail, "seconds": round(time.perf_counter() - t, 1),
+           "ok": r.returncode == 0}
+    if r.returncode != 0:  # keep enough to diagnose a failure from the evidence bundle alone
+        out["failed_tests"] = parse_failures(r.stdout)
+        out["output_tail"] = "\n".join(r.stdout.strip().splitlines()[-80:])[-8000:]
+    return out
 
 
 def main() -> None:
@@ -53,6 +68,8 @@ def main() -> None:
     print("running pytest ...")
     pytest_res = run_pytest()
     print(" ", pytest_res["summary"])
+    for f in pytest_res.get("failed_tests", []):
+        print(f"    {f['kind']} {f['test']}" + (f" - {f['message']}" if f["message"] else ""))
 
     equivalence = []
     configs = [("ddp", 2, 1), ("ddp", 2, 2), ("fsdp", 2, 1), ("fsdp", 2, 2)]

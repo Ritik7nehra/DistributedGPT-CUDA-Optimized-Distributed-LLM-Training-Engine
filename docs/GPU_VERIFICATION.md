@@ -10,7 +10,16 @@ Everything that does not need an NVIDIA GPU is already verified and recorded in
 | NCCL DDP / FSDP2 equal single-GPU training | `dgpt_dist/verify_equivalence.py --backend nccl` (run by `verify_all.py`) | 2+ GPUs |
 | FSDP saves memory; DDP scales | `memory` and `scaling` suites; torchrun runs write `summary.json` with `peak_gpu_mem_mb`, tokens/s, MFU | 2+ GPUs |
 
-One command produces all of it:
+Four further studies have been built and measured on CPU only; each has a GPU/NCCL counterpart that is **not yet recorded**:
+
+| Study | Script | What a GPU run adds |
+|---|---|---|
+| Serving engine: continuous batching, paged KV cache, prefix cache, replicas | `benchmarks/serving_bench.py` | CUDA numbers for the same tables; a vLLM / Hugging Face `generate` comparison needs its own install and a loadable checkpoint and is not in the script |
+| Collective cost model and DDP-vs-FSDP step/memory prediction | `benchmarks/perfmodel_bench.py` | NCCL fits; the measured peak-memory column (CPU has no allocator peak); the prediction error on real GPUs (2+ GPUs; `gpu_verify.sh` runs it when it finds them) |
+| Fault injection, restart from checkpoint, straggler telemetry | `benchmarks/ft_bench.py` | NCCL hangs are detected by NCCL's own watchdog, not the Gloo timeout used on CPU (2+ GPUs; run by `gpu_verify.sh`) |
+| RL post-training loop (rollout workers, learner, weight sync) | `benchmarks/rl_bench.py` | GPU utilization of rollout and learner sides; run it by hand, it is CPU-process based today |
+
+One command produces all of the GPU evidence:
 
 ```bash
 git clone https://github.com/Ritik7nehra/DistributedGPT-CUDA-Optimized-Distributed-LLM-Training-Engine.git
