@@ -82,3 +82,39 @@ def test_cuda_vector_add():
     assert ops.kernels_available(), ops.load_error()
     a, b = torch.randn(1 << 20, device="cuda"), torch.randn(1 << 20, device="cuda")
     assert torch.equal(ops.vector_add(a, b), a + b)
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires NVIDIA GPU")
+def test_cuda_rmsnorm_runs_on_the_current_stream_not_the_default_one():
+    """The binding used to launch on the default stream, so on a side stream (or while a CUDA graph is being
+    captured) it was not ordered after the work that produced its input."""
+    assert ops.kernels_available(), ops.load_error()
+    w = torch.rand(1024, device="cuda") + 0.5
+    side = torch.cuda.Stream()
+    with torch.cuda.stream(side):
+        a = torch.randn(4096, 4096, device="cuda")
+        x = (a @ a).div_(64)  # long enough that a kernel launched on the wrong stream reads half-written data
+        out = ops.rmsnorm(x[:, :1024].contiguous(), w)
+        ref = ops.rmsnorm_reference(x[:, :1024].contiguous(), w)
+    side.synchronize()
+    assert torch.allclose(out, ref, atol=1e-4, rtol=1e-4)
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires NVIDIA GPU")
+def test_cuda_kernels_accept_empty_inputs():
+    assert ops.kernels_available(), ops.load_error()
+    assert ops.rmsnorm(torch.empty(0, 16, device="cuda"), torch.ones(16, device="cuda")).shape == (0, 16)
+    assert ops.vector_add(torch.empty(0, device="cuda"), torch.empty(0, device="cuda")).numel() == 0
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(torch.cuda.device_count() < 2, reason="requires 2 GPUs")
+def test_cuda_kernels_run_on_the_tensors_device_not_the_current_one():
+    assert ops.kernels_available(), ops.load_error()
+    torch.cuda.set_device(0)
+    x = torch.randn(64, 256, device="cuda:1")
+    w = torch.rand(256, device="cuda:1") + 0.5
+    out = ops.rmsnorm(x, w)
+    assert out.device == x.device and torch.allclose(out, ops.rmsnorm_reference(x, w), atol=1e-4, rtol=1e-4)

@@ -1,4 +1,10 @@
-import os, torch
+import os
+import pickle
+import random
+
+import numpy as np
+import pytest
+import torch
 from checkpoint_utils import load_checkpoint,save_checkpoint
 from model import GPT,GPTConfig
 
@@ -35,7 +41,7 @@ def test_old_format_checkpoint_converts_to_weights_only(tmp_path):
     torch.save({"model": m.state_dict(), "optimizer": torch.optim.AdamW(m.parameters()).state_dict(), "step": 5,
                 "config": c.__dict__, "rng_state": {"python": random.getstate(), "numpy": np.random.get_state(),
                                                     "torch": torch.get_rng_state(), "torch_cuda": None}}, old)
-    with pytest.raises(Exception):  # the old file cannot be loaded safely...
+    with pytest.raises((pickle.UnpicklingError, RuntimeError)):  # the old file cannot be loaded safely...
         torch.load(old, weights_only=True)
     new = tmp_path / "new" / "ckpt.pt"
     convert(str(old), str(new))
@@ -43,3 +49,49 @@ def test_old_format_checkpoint_converts_to_weights_only(tmp_path):
     model, _, payload = load_for_inference(str(new), "cpu")  # ...but the converted one can
     assert payload["step"] == 5
     assert all(torch.equal(a, b) for a, b in zip(model.state_dict().values(), m.state_dict().values()))
+
+
+def _tiny(tmp_path):
+    c = GPTConfig(vocab_size=16, block_size=8, n_layer=1, n_head=1, n_embd=16, dropout=0.0)
+    m = GPT(c)
+    return c, m, torch.optim.AdamW(m.parameters()), str(tmp_path / "ckpt.pt")
+
+
+def test_training_state_loads_without_unpickling_arbitrary_objects(tmp_path):
+    c, m, opt, p = _tiny(tmp_path)
+    save_checkpoint(p, m, opt, 3, model_config=c)
+    state = torch.load(p + ".train_state", weights_only=True)  # would raise if it held an ndarray
+    assert state["rng_state"]["numpy"][0] == "MT19937"
+
+
+def test_resume_restores_every_rng_stream_exactly(tmp_path):
+    import warnings
+
+    c, m, opt, p = _tiny(tmp_path)
+    random.seed(11)
+    np.random.seed(12)
+    torch.manual_seed(13)
+    save_checkpoint(p, m, opt, 3, model_config=c)
+    expected = (random.random(), np.random.rand(3).tolist(), torch.rand(3).tolist())
+    random.seed(0)
+    np.random.seed(0)
+    torch.manual_seed(0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # the current format must load without the unsafe-path warning
+        load_checkpoint(p, m, opt)
+    assert (random.random(), np.random.rand(3).tolist(), torch.rand(3).tolist()) == expected
+
+
+def test_legacy_resume_file_still_loads_but_warns(tmp_path):
+    """Checkpoints written before the safe format held the NumPy RNG state as a pickled ndarray."""
+    c, m, opt, p = _tiny(tmp_path)
+    save_checkpoint(p, m, opt, 3, model_config=c)
+    np.random.seed(5)
+    legacy = {"optimizer": opt.state_dict(), "rng_state": {
+        "python": random.getstate(), "numpy": np.random.get_state(), "torch": torch.get_rng_state(), "torch_cuda": None}}
+    torch.save(legacy, p + ".train_state")
+    expected = np.random.rand(2).tolist()
+    np.random.seed(0)
+    with pytest.warns(UserWarning, match="older version"):
+        assert load_checkpoint(p, m, opt) == 3
+    assert np.random.rand(2).tolist() == expected

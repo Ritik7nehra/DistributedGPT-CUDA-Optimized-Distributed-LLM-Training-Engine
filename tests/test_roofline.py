@@ -1,7 +1,6 @@
 """The roofline model: exact parameter counts, monotonic costs, and the bound it reports."""
 
 import pytest
-import torch
 
 from model import GPT, GPTConfig
 from roofline import SPECS, Spec, decode_step_cost, find_spec, param_counts, step_floor

@@ -74,7 +74,7 @@ def run(quick: bool) -> dict:
         ("rank killed", f"SIGKILL rank 1 at step {mid}", [Fault("kill", 1, mid)], {}, cfg),
         ("rank raises", f"exception in rank 0 at step {mid}", [Fault("exception", 0, mid)], {}, cfg),
         ("rank hangs (heartbeat)", f"rank 1 stops before backward at step {mid}", [Fault("hang", 1, mid)], {"hb_timeout": 3.0}, cfg),
-        ("rank hangs (timeout backstop)", f"same, heartbeats off, collective timeout 8 s", [Fault("hang", 1, mid)],
+        ("rank hangs (timeout backstop)", "same, heartbeats off, collective timeout 8 s", [Fault("hang", 1, mid)],
          {"hb_timeout": None}, FTConfig(**{**cfg.to_dict(), "collective_timeout_s": 8.0})),
         ("killed while checkpointing", f"rank 0 dies between the two files of the step-{(mid // every) * every + every - 1} checkpoint",
          [Fault("kill_in_checkpoint", 0, (mid // every) * every + every - 1)], {}, cfg),
